@@ -99,17 +99,18 @@ test('práctica contra bots con teclado y ratón, de principio a fin', async ({ 
   await q(page, () => { __maze.session.match.t = 999; });
   await page.waitForFunction(() => __maze.game.V.S.phase === 'live');
   const p0 = await q(page, () => ({ ...__maze.game.body }));
-  await page.keyboard.down('KeyW'); await page.waitForTimeout(500); await page.keyboard.up('KeyW');
-  const p1 = await q(page, () => ({ ...__maze.game.body }));
-  expect(Math.hypot(p1.x - p0.x, p1.z - p0.z)).toBeGreaterThan(1);
-  await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
-  expect(await q(page, () => __maze.game.gun.ammo)).toBeLessThan(12);
+  // Se espera al efecto, no a un tiempo fijo: sin GPU (CI) un fotograma puede tardar más de medio segundo
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction((p) => Math.hypot(__maze.game.body.x - p.x, __maze.game.body.z - p.z) > 1, p0, { timeout: 20000 });
+  await page.keyboard.up('KeyW');
+  await page.mouse.down(); await page.mouse.up();
+  await page.waitForFunction(() => __maze.game.gun.ammo < 12, null, { timeout: 10000 });
   await page.keyboard.press('KeyQ');
   await page.waitForFunction(() => __maze.game.V.me.cd > 0);
   await q(page, () => { const m = __maze.session.match, me = m.players[0]; m.sigils.slice(0, 3).forEach((s) => { s.by = me.id; s.home = false; }); m.R.extractTime = 0.2; });
   await page.waitForFunction(() => __maze.game.V.S.gate >= 0);
   await q(page, () => { const g = __maze.game, r = g.world.maze.gates[g.V.S.gate]; g.body.x = r.x; g.body.z = r.z; });
-  await page.waitForFunction(() => __maze.game.ended, null, { timeout: 25000 });
+  await page.waitForFunction(() => __maze.game.ended, null, { timeout: 45000 });
   await q(page, () => __maze.api.rematch());
   await page.waitForFunction(() => !__maze.game && !__maze.session.L.playing);
   expect(errors).toEqual([]);
