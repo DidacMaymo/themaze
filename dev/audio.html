@@ -1,0 +1,39 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Sonido · THE MAZE</title>
+<style>body{background:#14110f;color:#e8dfcf;font:14px system-ui;margin:20px;max-width:1100px}button{background:#2a241f;color:inherit;border:1px solid #5a4b36;border-radius:4px;padding:6px 10px;margin:2px;cursor:pointer}button:hover{background:#3d3327}h2{font-size:14px;color:#c9a45c;margin:16px 0 4px}label{margin-right:16px}#st{position:sticky;top:0;background:#14110f;padding:8px 0;font-variant-numeric:tabular-nums}</style>
+<h1>Sonido</h1><div id="st">Haz clic para activar el sonido</div>
+<div>Volumen <label>general <input type="range" id="master" min="0" max="1" step=".01" value=".8"></label><label>música <input type="range" id="music" min="0" max="1" step=".01" value=".5"></label><label>efectos <input type="range" id="sfx" min="0" max="1" step=".01" value=".9"></label></div>
+<div>Efectos situados a <label><input type="range" id="d" min="0" max="80" value="0"> <span id="dv">0 m (2D)</span></label> <label><input type="checkbox" id="occ"> tras un muro</label> <label>ángulo <input type="range" id="ang" min="-180" max="180" value="60"></label></div>
+<h2>Música (cambia en el siguiente compás)</h2><div id="mus"></div>
+<h2>Partida simulada (bots quietos; eventos reales)</h2><button id="sim">Iniciar / parar</button>
+<div id="fx"></div>
+<script type="module">
+import { createAudio } from '../src/audio/index.js';
+import { MUSIC_STATES } from '../src/audio/music.js';
+import { SFX } from '../src/audio/sfx.js';
+import { makeFake } from './fake.js';
+const $ = (i) => document.getElementById(i), a = createAudio({ master: .8, music: .5, sfx: .9 });
+window.audio = a; window.fake = makeFake; $('st').onclick = a.unlock;
+for (const k of ['master', 'music', 'sfx']) $(k).oninput = () => a.setSettings({ [k]: +$(k).value });
+$('d').oninput = () => { $('dv').textContent = +$('d').value ? $('d').value + ' m' : '0 m (2D)'; };
+const btn = (to, t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { a.unlock(); setTimeout(f, 0); }; to.append(b); };
+btn($('mus'), 'silencio', () => a.debug.music.setState(null));
+for (const s of MUSIC_STATES) btn($('mus'), s, () => a.debug.music.setState(s));
+const group = (k) => k.startsWith('fire_') ? 'Armas' : k.startsWith('reload_') ? 'Recargas' : k.startsWith('q_') ? 'Habilidades (Q)' : k.startsWith('x_') ? 'Definitivas (X)' : k.startsWith('ui_') ? 'Interfaz' : k.startsWith('l_') ? 'Bucles (3 s)' : 'Resto', boxes = {};
+for (const k of Object.keys(SFX)) {
+  const g = group(k); if (!boxes[g]) { const h = document.createElement('h2'), d = document.createElement('div'); h.textContent = g; $('fx').append(h, d); boxes[g] = d; }
+  btn(boxes[g], k.replace(/^(fire|reload|q|x|ui|l)_/, ''), () => {
+    const { eng } = a.debug, d = +$('d').value, r = $('ang').value * Math.PI / 180;
+    eng.setEar({ x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0 }, { los: () => !$('occ').checked, roomAt: () => null });
+    const v = eng.play(k, { pos: d ? { x: Math.sin(r) * d, y: 1, z: -Math.cos(r) * d } : undefined, loop: !!SFX[k].loop });
+    if (v && SFX[k].loop) setTimeout(() => eng.stop(v, .4), 3000);
+  });
+}
+let run = null, last = 0;
+$('sim').onclick = () => {
+  a.unlock(); if (run) { run = null; a.scene('menu'); return; }
+  a.scene('game'); run = makeFake({ live: false }); run.match.t = 25; run.onEvent = (e, V) => a.event(e, V);
+};
+const loop = (t) => { const dt = Math.min(.05, (t - last) / 1000 || .016); last = t; if (run) a.update(run.step(dt));
+  const { ctx, eng, music, bank } = a.debug; $('st').textContent = ctx ? `${ctx.state} · voces ${eng.voices.length} · nodos de música ${eng.bag.length} · música ${music.state} · banco ${bank.map.size}` : 'Haz clic para activar el sonido'; requestAnimationFrame(loop); };
+requestAnimationFrame(loop);
+</script></html>

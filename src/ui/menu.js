@@ -1,0 +1,128 @@
+// Portada, cómo se juega, ajustes y pausa.
+import { RULES } from '../core/config.js';
+import { h, setText, setAttr, show, key, dec2 } from './dom.js';
+import { logo } from './icons.js';
+
+export function createMenu(ctx) {
+  const { api } = ctx;
+  let state = {};
+  const name = h('input', { id: 'f-name', maxlength: 14, autocomplete: 'nickname', spellcheck: 'false', placeholder: 'Tu nombre' });
+  const code = h('input', { id: 'f-code', class: 'code', maxlength: 8, autocomplete: 'off', spellcheck: 'false', placeholder: 'CÓDIGO' });
+  const status = h('p', { class: 'status', role: 'status' });
+  const withName = (fn) => () => {
+    const n = name.value.trim();
+    if (!n) { state = { ...state, error: 'Escribe un nombre para que te reconozcan.' }; draw(); name.focus(); api.sound?.('error'); return; }
+    if (n !== ctx.settings.name) ctx.save({ name: n });
+    fn(n);
+  };
+  const doJoin = withName((n) => {
+    const c = (state.code || code.value).trim().toUpperCase();
+    if (!c) { state = { ...state, error: 'Escribe el código de la sala.' }; draw(); code.focus(); api.sound?.('error'); return; }
+    api.join(c, n);
+  });
+  const doCreate = withName((n) => api.create(n));
+  const invite = h('button', { class: 'btn primary big', type: 'button', onclick: doJoin });
+  const create = h('button', { class: 'btn big', type: 'button', onclick: doCreate }, 'Crear sala');
+  const joinBtn = h('button', { class: 'btn', type: 'submit' }, 'Unirse');
+  const joinRow = h('form', { class: 'joinrow', onsubmit: (e) => { e.preventDefault(); doJoin(); } },
+    h('label', { for: 'f-code', class: 'sr' }, 'Código de sala'), code, joinBtn);
+  const bots = h('button', { class: 'btn', type: 'button', onclick: withName((n) => api.practice(n)) }, 'Practicar contra bots');
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') (state.code ? doJoin : doCreate)(); });
+
+  const el = h('section', { class: 'screen menu', hidden: true },
+    h('div', { class: 'menu-col' },
+      h('header', {}, h('span', { class: 'the' }, 'THE'), h('div', { class: 'logo-wrap', html: logo() }),
+        h('p', { class: 'tag' }, 'Cuatro entran. El laberinto se mueve. Solo uno escapa.')),
+      h('div', { class: 'menu-form' },
+        h('label', { for: 'f-name', class: 'lbl' }, 'Nombre'), name, invite, create, joinRow, bots, status),
+      h('nav', { class: 'menu-nav' },
+        h('button', { class: 'link', type: 'button', onclick: () => ctx.modal('how') }, 'Cómo se juega'),
+        h('button', { class: 'link', type: 'button', onclick: () => ctx.modal('settings') }, 'Ajustes'))));
+
+  function draw() {
+    const busy = !!state.busy;
+    show(invite, state.code); setText(invite, 'Unirse a la sala ' + (state.code || ''));
+    show(joinRow, !state.code);
+    setText(create, state.code ? 'Crear otra sala' : 'Crear sala');
+    create.classList.toggle('primary', !state.code);
+    for (const b of [invite, create, joinBtn, bots]) setAttr(b, 'disabled', busy);
+    setText(status, state.busy || state.error || '');
+    status.classList.toggle('err', !state.busy && !!state.error);
+    status.classList.toggle('busy', busy);
+  }
+  return {
+    el,
+    set(s = {}) {
+      const first = el.hidden;
+      state = { ...s }; if (first || !name.value) name.value = ctx.settings.name || '';
+      draw();
+      if (first && !document.activeElement?.closest('.menu')) (name.value ? (state.code ? invite : create) : name).focus({ preventScroll: true });
+    },
+  };
+}
+
+// ---------- cómo se juega ----------
+const W = 'stroke="#8d8069" stroke-width="5" fill="none"';
+const DIAGRAMS = [
+  // compra: bóveda en esquina
+  `<path d="M10 74V10H74" ${W}/><path d="M74 10v26M10 74h26" stroke="#e2b04a" stroke-width="5" stroke-dasharray="6 5"/><path d="M34 26h16v16H34z" fill="#35d0ba"/><path d="M96 26h52M96 42h36M96 58h44" stroke="#ece3d0" stroke-width="5"/>`,
+  // sigilos
+  `<path d="M8 10h40v28H30M70 10h82v28h-30M8 74h60V56M92 74h60V58" ${W}/>` + [[24, 24, 1], [80, 42, 1], [136, 24, 1], [44, 60, 0], [120, 62, 0]].map(([x, y, f]) => `<path d="M${x} ${y - 10}l10 10-10 10-10-10z" ${f ? 'fill="#e2b04a"' : 'fill="none" stroke="#e2b04a" stroke-width="2.500"'}/>`).join(''),
+  // puerta lejana + hilo
+  `<path d="M8 10h50M100 10h52v64h-50M8 10v64h52" ${W}/><path d="M22 60h36V34h44v22h24" fill="none" stroke="#e2b04a" stroke-width="3" stroke-dasharray="7 5"/><path d="M16 53h13v13H16z" fill="#35d0ba"/><path d="M130 0h14v66h-14z" fill="#e2b04a" opacity=".35"/><path d="M127 66V46l10-9 10 9v20h-6V50h-8v16z" fill="#e2b04a"/>`,
+  // extracción
+  `<path d="M30 74V10h100v64" ${W}/><path d="M80 22a20 20 0 1 1-19 14" fill="none" stroke="#e2b04a" stroke-width="7"/><path d="M73 35h14v14H73z" fill="#35d0ba"/><path d="M104 62h13v13h-13z" fill="#ff5470"/>`,
+];
+const STEPS = [
+  ['Compra', 'Empiezas encerrado en tu bóveda. Gasta tus óbolos: las armas duran una ronda.'],
+  [`Reúne ${RULES.need} sigilos`, `Hay ${RULES.sigilsTotal}. No llegan para dos: si te adelantan, róbalos. Quien muere los suelta todos.`],
+  ['Corre a la puerta', 'Se abre la salida más lejana y todos ven dónde estás. Eres la presa.'],
+  [`Aguanta ${RULES.extractTime} segundos`, 'Quédate en la sala de la puerta. Un rival dentro bloquea la huida.'],
+];
+const CONTROLS = [
+  [['W', 'A', 'S', 'D'], 'Moverse'], [['Espacio'], 'Saltar'], [['Mayús'], 'Caminar en silencio'],
+  [['Clic izq.'], 'Disparar'], [['Clic der.'], 'Apuntar'], [['R'], 'Recargar'], [['1', '2'], 'Cambiar de arma'], [['V'], 'Cuerpo a cuerpo'],
+  [['Q'], 'Habilidad'], [['X'], 'Definitiva'], [['4'], 'Vial de vida'], [['G'], 'Orbe volátil'],
+  [['B'], 'Tienda'], [['M'], 'Mapa grande'], [['Tab'], 'Marcador'],
+];
+export const howContent = () => h('div', { class: 'how' },
+  h('ol', { class: 'steps' }, STEPS.map(([t, d], i) => h('li', {}, h('div', { html: `<svg viewBox="0 0 160 84" aria-hidden="true">${DIAGRAMS[i]}</svg>` }), h('h3', {}, t), h('p', {}, d)))),
+  h('p', { class: 'how-shift' }, h('b', {}, `Cada ${RULES.shiftEvery} s el laberinto se mueve.`), ` Unos muros se hunden y otros se alzan; el reloj de arriba te avisa ${RULES.shiftWarn} s antes. En el minuto ${Math.floor(RULES.collapseAt / 60)}:${RULES.collapseAt % 60} empieza el Colapso: cada vez hacen falta menos sigilos.`),
+  h('dl', { class: 'controls' }, CONTROLS.map(([k, t]) => h('div', {}, h('dt', {}, k.map(key)), h('dd', {}, t)))));
+
+// ---------- ajustes ----------
+export function settingsContent(ctx) {
+  const range = (k, label, min, max, step, fmt) => {
+    const out = h('output', { for: 's-' + k }), inp = h('input', { id: 's-' + k, type: 'range', min, max, step });
+    const paint = () => { out.textContent = fmt(+inp.value); inp.style.setProperty('--v', (inp.value - min) / (max - min)); };
+    inp.value = ctx.settings[k]; paint();
+    inp.addEventListener('input', () => { paint(); ctx.save({ [k]: +inp.value }); });
+    return h('div', { class: 'set-row' }, h('label', { for: 's-' + k }, label), inp, out);
+  };
+  const toggle = (k, label) => {
+    const inp = h('input', { id: 's-' + k, type: 'checkbox', role: 'switch', onchange: () => ctx.save({ [k]: inp.checked }) });
+    inp.checked = !!ctx.settings[k];
+    return h('div', { class: 'set-row' }, h('label', { for: 's-' + k }, label), inp);
+  };
+  const pct = (v) => Math.round(v * 100) + ' %';
+  const name = h('input', { id: 's-name', maxlength: 14, spellcheck: 'false', onchange: () => name.value.trim() && ctx.save({ name: name.value.trim() }) });
+  name.value = ctx.settings.name || '';
+  return h('div', { class: 'settings' },
+    h('fieldset', {}, h('legend', {}, 'Puntería'), range('sens', 'Sensibilidad del ratón', 0.1, 4, 0.05, dec2), toggle('invertY', 'Invertir eje vertical')),
+    h('fieldset', {}, h('legend', {}, 'Sonido'), range('master', 'Volumen general', 0, 1, 0.05, pct), range('music', 'Música', 0, 1, 0.05, pct), range('sfx', 'Efectos', 0, 1, 0.05, pct)),
+    h('fieldset', {}, h('legend', {}, 'Imagen'),
+      h('div', { class: 'set-row' }, h('span', { id: 's-q' }, 'Calidad gráfica'),
+        ctx.segmented([['low', 'Baja'], ['medium', 'Media'], ['high', 'Alta']], () => ctx.settings.quality, (v) => ctx.save({ quality: v }), 's-q').el),
+      range('fov', 'Campo de visión', 70, 110, 1, (v) => v + '°'), toggle('shake', 'Temblor de cámara')),
+    h('fieldset', {}, h('legend', {}, 'Partida'), h('div', { class: 'set-row' }, h('label', { for: 's-name' }, 'Nombre'), name), toggle('minimapRotate', 'El minimapa gira contigo')));
+}
+
+export function createPause(ctx) {
+  const first = h('button', { class: 'btn primary big', type: 'button', onclick: () => ctx.api.resume() }, 'Continuar');
+  const el = h('section', { class: 'screen pause', hidden: true }, h('div', { class: 'pause-col' },
+    h('h2', {}, 'Pausa'), h('p', {}, 'La partida sigue sin ti.'), first,
+    h('button', { class: 'btn', type: 'button', onclick: () => ctx.modal('settings') }, 'Ajustes'),
+    h('button', { class: 'btn', type: 'button', onclick: () => ctx.modal('how') }, 'Cómo se juega'),
+    h('button', { class: 'btn danger', type: 'button', onclick: () => ctx.api.leave() }, 'Salir de la partida')));
+  return { el, focus: () => first.focus() };
+}
