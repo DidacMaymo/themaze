@@ -3,6 +3,7 @@ import { CELL, WALL_T, RULES, TEAM_COLORS } from '../core/config.js';
 import { SHIFT_A, DIRS, GRID, isClosed } from '../core/maze.js';
 import { knows, playerColor } from '../core/view.js';
 import { PATHS } from './icons.js';
+import { VIGIL } from '../core/config.js';
 
 const CELLPX = 26, PAD = 8, K = CELLPX / CELL; // capa: px por metro
 const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
@@ -18,7 +19,7 @@ export function createMinimap(canvas, big) {
   function reset(w) {
     world = w; ({ N, HALF, EDGE_COUNT, idx, inGrid, edgeInfo, edgeBetween, worldToCell } = w.g);
     LAYER = N * CELLPX + PAD * 2; layer.width = layer.height = LAYER; seen = new Uint8Array(N * N); beasts.clear(); known.clear(); decoys.clear(); marks = []; dirty = true; cell = -1; full = false;
-    w.maze.room.forEach((r, i) => { if (r && (w.maze.game !== 'maze' || r === 'heart')) seen[i] = 1; }); // en el Super Maze solo se conoce el Claro
+    w.maze.room.forEach((r, i) => { if (r && (w.maze.game === 'vigil' ? r !== '.' : w.maze.game !== 'maze' || r === 'heart')) seen[i] = 1; }); // en el Super Maze solo se conoce el Claro
   }
   /** Descubre lo que se ve en línea recta por los pasillos y un paso a cada lado. */
   function discover(me) {
@@ -44,6 +45,7 @@ export function createMinimap(canvas, big) {
       lg.fillStyle = r === 'heart' || (r && world.maze.game === 'maze' && r[0] === 'g') ? 'rgba(226,176,74,.30)' : rgba(c, r ? (r[0] === 'g' ? 0.18 : 0.42) : 0.13);
       lg.fillRect(x * CELLPX, y * CELLPX, CELLPX, CELLPX);
     }
+    if (world.zones) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!world.zones.has(room[idx(x, y)])) { lg.fillStyle = 'rgba(12,10,8,.72)'; lg.fillRect(x * CELLPX, y * CELLPX, CELLPX, CELLPX); } // aún sellado
     const walls = new Path2D(), moving = new Path2D(), gone = new Path2D(), now = world.shift, next = blink ? now + 1 : now;
     for (let e = 0; e < EDGE_COUNT; e++) {
       const { dir, x, y } = edgeInfo(e);
@@ -78,7 +80,8 @@ export function createMinimap(canvas, big) {
       if (e.kind === 'trap' && o?.team === me.team) { g.strokeStyle = '#7ddf64'; g.lineWidth = 0.5; g.beginPath(); g.arc(e.x, e.z, 1, 0, 7); g.stroke(); }
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
-    const lim = c - 9 * u;
+    const lim = c - 9 * u; const Z = world.maze;
+    if (S.vigil) for (const k of Z.cracks) if (world.zones.has(k.zone)) { const n = S.vigil.cracks[k.i] / VIGIL.planks, h = 1.6, ax = k.axis === 'x'; g.setTransform(1, 0, 0, 1, c, c); g.rotate(yaw); g.scale(m, m); g.translate(-ox, -oz); g.fillStyle = n > 0.5 ? '#e2b04a' : n > 0 ? '#ff9a3c' : '#ff4a2a'; g.fillRect(k.x - (ax ? h : 0.45), k.z - (ax ? 0.45 : h), ax ? h * 2 : 0.9, ax ? 0.9 : h * 2); g.setTransform(1, 0, 0, 1, 0, 0); }
     // Coordenadas de pantalla; `edge` pega el icono al borde
     const at = (x, z, edge) => {
       const dx = (x - ox) * m, dz = (z - oz) * m; let px = dx * cs - dz * sn, py = dx * sn + dz * cs;
@@ -93,6 +96,12 @@ export function createMinimap(canvas, big) {
       g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 6); g.lineTo(0, 3); g.lineTo(-6, 6); g.closePath();
       g.lineWidth = 3; g.strokeStyle = '#12100d'; g.stroke(); g.fillStyle = fill; g.fill(); g.setTransform(1, 0, 0, 1, 0, 0);
     };
+    if (S.vigil) {
+      for (const d of Z.doors) if (!S.vigil.doors[d.i]) stamp(PATHS.lock, at(d.x, d.z), whole ? 0.9 : 0.7, '#e2b04a');
+      for (const s of Z.stations) if (world.zones.has(s.zone)) stamp(PATHS[s.kind === 'wall' ? 'ammo' : s.kind === 'altar' ? 'crown' : s.kind === 'forge' ? 'melee' : 'flame'], at(s.x, s.z), whole ? 0.75 : 0.55, s.kind === 'wall' ? '#ece3d0' : S.vigil.flame || s.kind === 'flame' ? '#ffb12e' : '#7b6c56');
+      const q = Z.plinths[S.vigil.urn.at]; if (world.zones.has(q.zone)) stamp(PATHS.urn, at(q.x, q.z), whole ? 0.95 : 0.8, '#7dffcf');
+      for (const d of S.vigil.drops) stamp(PATHS.boon, at(d.x, d.z, true), 0.9, '#ffd875');
+    }
     for (const k of S.pickups) if (k.up && (full || seen[idx(...worldToCell(k.x, k.z))])) stamp(PATHS.cross, at(k.x, k.z), whole ? 1 : 0.8, '#9be15d');
     for (const d of marks) { const p = at(d.x, d.z); if (p) { g.lineWidth = 2.5 * u; g.strokeStyle = d.c; g.beginPath(); const r = 4.5 * u; g.moveTo(p[0] - r, p[1] - r); g.lineTo(p[0] + r, p[1] + r); g.moveTo(p[0] + r, p[1] - r); g.lineTo(p[0] - r, p[1] + r); g.stroke(); } }
     for (const b of S.mobs) if (b.on && beasts.has(b.id)) { const p = at(b.x, b.z); if (p) { const r = (b.k === 'boss' ? 6.5 : b.k === 'cyclops' ? 5.2 : 3.6) * u; g.fillStyle = { goblin: '#b9d63c', hound: '#ff9a3c', amphora: '#e0703a', shade: '#8fe3ff', gorgon: '#e6ff4a', cyclops: '#c9a6e0' }[b.k] || '#ff4a2a'; g.strokeStyle = '#12100d'; g.lineWidth = 1.5 * u; g.beginPath(); g.moveTo(p[0], p[1] + r); g.lineTo(p[0] - r, p[1] - r); g.lineTo(p[0], p[1] - r * 0.4); g.lineTo(p[0] + r, p[1] - r); g.closePath(); g.stroke(); g.fill(); } }
@@ -136,7 +145,7 @@ export function createMinimap(canvas, big) {
       acc = 0;
       full = !!me.items.map;
       const blink = S.phase === 'live' && S.shiftIn <= RULES.shiftWarn && Math.floor(S.shiftIn * 3) % 2 === 0;
-      const s = world.shift + '|' + blink + '|' + full;
+      const s = (world.doorKey || '') + world.shift + '|' + blink + '|' + full;
       if (s !== sig) { sig = s; dirty = true; cell = -1; }
       if (dirty) { redraw(blink); dirty = false; }
       if (bigOpen) paint(big, V, true, false); else paint(canvas, V, false, rotate);

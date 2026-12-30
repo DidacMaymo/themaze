@@ -1,6 +1,6 @@
 // Traduce la partida (eventos y vista V) a sonidos y a estado musical. No toca WebAudio: solo usa Engine y Music.
 import { db } from './dsp.js';
-import { RULES } from '../core/config.js';
+import { RULES, PERKS } from '../core/config.js';
 import { hazardAt } from '../core/supermaze.js';
 
 const STEP_RATE = { vesper: 1.1, brann: 0.84, iria: 1.04, kite: 1.2, mora: 0.95, nox: 1 }; // cada uno pisa distinto
@@ -38,8 +38,23 @@ export class Director {
       case 'land': this.who(V, 'land', e.id, { own: 0.5 }); break;
       case 'slide': this.who(V, 'slide', e.id, { own: 0.55 }); break;
       case 'walljump': this.who(V, 'walljump', e.id, { own: 0.6 }); break;
-      case 'mobSpawn': if (e.k !== 'boss') eng.play({ hound: 'bark', shade: 'wail', gorgon: 'hiss', cyclops: 'roar' }[e.k] || 'goblin', { pos: pos(0.8), key: e.id, rate: e.k === 'cyclops' ? 1.35 : e.k === 'amphora' ? 1.5 : 1 }); break;
+      case 'mobSpawn': if (e.k === 'lost') { if (Math.random() < 0.5) eng.play('moan', { pos: pos(1.5), key: e.id }); break; } if (e.k !== 'boss') eng.play({ hound: 'bark', shade: 'wail', gorgon: 'hiss', cyclops: 'roar' }[e.k] || 'goblin', { pos: pos(0.8), key: e.id, rate: e.k === 'cyclops' ? 1.35 : e.k === 'amphora' ? 1.5 : 1 }); break;
       case 'wave': eng.play('waveHorn'); if (e.hunter) eng.play('roar', { delay: 1.4, vol: 0.6 }); eng.duck(-7, 2); break;
+      // La Vigilia
+      case 'waveEnd': eng.play('hush', { delay: 0.6 }); eng.duck(-8, 2.4); break;
+      case 'plank': eng.play(e.fix ? 'plankFix' : 'plankBreak', e.fix && my(e.id) ? { vol: 0.7, key: e.i } : { pos: pos(1.5), key: 'c' + e.i }); break;
+      case 'open': eng.play('seal', { pos: pos(1.5) }); if (this.dist(V, e) < 30) eng.duck(-6, 1.4); break;
+      case 'urn': { if (e.act === 'move') break; const u = V.world.maze.plinths[V.S.vigil.urn.at]; eng.play(e.act === 'spin' ? 'urnSpin' : 'urnGive', { pos: { x: u.x, y: 1.6, z: u.z } }); break; }
+      case 'flame': eng.play('kindle'); eng.duck(-10, 3); break;
+      case 'perk': this.who(V, 'offering', e.id); break;
+      case 'forge': this.who(V, 'forge', e.id); break;
+      case 'down': eng.play('fallen', { vol: my(e.id) ? 1 : 0.7 }); if (my(e.id)) this.stopReload(e.id); eng.duck(-8, 1.6); break;
+      case 'raise': eng.play('raised', { vol: my(e.id) || my(e.by) ? 1 : 0.6 }); break;
+      case 'drop': eng.play('sigil', { pos: pos(1) }); break;
+      case 'boon': eng.play('boon'); eng.duck(-6, 1.4); break;
+      case 'chain': { const [x, z] = e.pts.at(-1); eng.play('impact', { pos: { x, y: 1.2, z }, rate: 1.6, key: 'ch' }); break; }
+      case 'ammo': if (e.all || my(e.id)) eng.play('equip', { vol: 0.8 }); break;
+      case 'deny': if (my(e.id)) eng.play('ui_error'); break;
       case 'aim': eng.play({ gorgon: 'hiss', cyclops: 'beamUp' }[e.k] || 'bark', { pos: pos(1.4), key: e.id, rate: e.k === 'hound' ? 0.75 : 1 }); break;
       case 'gaze': eng.play('petrify', { pos: pos(1.6), vol: e.got.length ? 1 : 0.5 }); break;
       case 'beam': eng.play('beam', { pos: pos(1.4) }); if (this.dist(V, e) < 25) eng.duck(-6, 0.6); break;
@@ -52,7 +67,7 @@ export class Director {
         else { if (e.by && this.mine(V, e.by)) eng.play('hit', { key: 'h', rate: e.k === 'boss' ? 0.8 : 1.1 }); eng.play('body', { pos: pos(), key: e.id }); }
         break;
       }
-      case 'mobDie': eng.play(e.k === 'boss' || e.k === 'cyclops' ? 'bossDie' : e.k === 'shade' ? 'wail' : 'goblinDie', { pos: pos(), rate: { hound: 0.75, cyclops: 1.25, shade: 1.3 }[e.k] || 1 }); if (e.by && this.mine(V, e.by) && e.k === 'boss') eng.play('power', { delay: 0.6 }); break;
+      case 'mobDie': eng.play(e.k === 'boss' || e.k === 'cyclops' ? 'bossDie' : e.k === 'shade' ? 'wail' : 'goblinDie', { pos: pos(), rate: { hound: 0.75, cyclops: 1.25, shade: 1.3, lost: 0.68 }[e.k] || 1 }); if (e.by && this.mine(V, e.by) && e.k === 'boss') eng.play('power', { delay: 0.6 }); break;
       case 'fire': this.fire(e, V, foe(e.id)); break;
       case 'empty': eng.play('empty'); break;
       case 'weapon': this.stopReload(e.id ?? me?.id); this.who(V, 'weapon', e.id ?? me?.id); break;
@@ -129,7 +144,7 @@ export class Director {
 
   reload(V, id, w) {
     if (this.reloads.get(id)?.t > V.time - 1) return;
-    const p = V.S.players.find((o) => o.id === id), v = this.who(V, 'reload_' + (w || p?.weapon), id, { rate: p?.fx?.over > 0 ? 1.2 : 1, follow: (X) => this.at(X, id) });
+    const p = V.S.players.find((o) => o.id === id), v = this.who(V, 'reload_' + (w || p?.weapon), id, { rate: (p?.fx?.over > 0 ? 1.2 : 1) * (p?.perks?.includes('bronze') ? PERKS.bronze.reload : 1), follow: (X) => this.at(X, id) });
     this.reloads.set(id, { v, t: V.time });
   }
   stopReload(id) { const r = this.reloads.get(id); if (r?.v) this.eng.stop(r.v, 0.05); this.reloads.delete(id); }
@@ -159,6 +174,10 @@ export class Director {
       const g = S.gate >= 0 && V.world?.maze?.gates?.[S.gate]; if (g) this.loop('gate', 'l_gate', { pos: { x: g.px ?? g.x, y: 2, z: g.pz ?? g.z } });
       for (const s of S.sigils) if (!s.by && this.dist(V, s) < 14) this.loop('s' + s.id, 'l_sigil', { pos: { x: s.x, y: 1.2, z: s.z } });
       for (const p of S.players) if (p.alive && p.marked && p.extract > 0) this.loop('x' + p.id, 'l_extract', { pos: p.id === self?.id ? undefined : this.at(V, p.id), rate: (1 + p.extract * 1.1) * (p.contested ? 0.94 : 1), vol: (0.55 + p.extract * 0.45) * (p.contested ? 0.6 : 1) });
+    }
+    if (S.vigil && live && V.time > (this.moanT || 0)) { // la horda se oye antes de verse
+      const L = S.mobs.filter((m) => m.on && m.k === 'lost' && this.dist(V, m) < 26), m = L[Math.floor(Math.random() * L.length)]; this.moanT = V.time + 0.7 + Math.random() * 1.8 / Math.max(1, L.length / 4);
+      if (m) eng.play('moan', { pos: { x: m.x, y: 1.5, z: m.z }, key: m.id });
     }
     // Trampas cercanas: suenan solas con el reloj del host
     for (const h of V.world?.maze?.hazards || []) {
@@ -200,6 +219,7 @@ export class Director {
     const { S, me } = V; let s;
     if (S.phase === 'buy') s = 'buy';
     else if (S.phase !== 'live') { const w = S.players.find((p) => p.id === S.winner); s = w && w.team === me?.team ? 'victory' : 'defeat'; }
+    else if (S.vigil) s = me?.down > 0 ? 'collapse' : S.mobs?.some((m) => m.on && m.k === 'boss') || (S.wave.n >= 15 && S.wave.left > 8) ? 'chase' : S.wave.left > 0 ? (S.wave.n > 8 ? 'chase' : S.wave.n > 3 ? 'tension' : 'collapse') : 'explore';
     else s = S.players.some((p) => p.marked && p.extract > 0) ? 'extract' : me?.marked ? 'chase' : S.players.some((p) => p.marked) ? 'tension' : S.mobs?.some((m) => m.on && m.k === 'boss' && m.st > 0 && this.dist(V, m) < 26) ? 'chase' : S.collapse > 0 || (S.game === 'maze' && S.gate >= 0) ? 'collapse' : 'explore';
     // subir de tensión es inmediato; bajar espera, para no ir a saltos
     if (s === this.mstate) this.holdUntil = V.time + 2.5;

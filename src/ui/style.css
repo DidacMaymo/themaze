@@ -46,7 +46,7 @@ html { font-size: clamp(14px, min(1.25vw, 2.2222vh), 64px); }
 @keyframes thread { from { stroke-dashoffset: 1; } } @keyframes exit { 50% { transform: scale(1.5); } }
 .tag { font-size: 1.2rem; margin-left: 1.2rem; } .menu-nav { display: flex; gap: 1.6rem; margin-left: auto; }
 .modes { display: flex; gap: 1rem; min-height: 0; }
-.mode { --n: 1.1rem; --mc: var(--gold); position: relative; flex: 1; min-width: 0; overflow: hidden; text-align: left; clip-path: var(--cut); background: var(--line); transition: flex-grow .45s cubic-bezier(.2,.8,.2,1), background .2s; } .mode.maze { --mc: #ff6a45; }
+.mode { --n: 1.1rem; --mc: var(--gold); position: relative; flex: 1; min-width: 0; overflow: hidden; text-align: left; clip-path: var(--cut); background: var(--line); transition: flex-grow .45s cubic-bezier(.2,.8,.2,1), background .2s; } .mode.maze { --mc: #ff6a45; } .mode.vigil { --mc: #ffb12e; }
 .mode img { position: absolute; inset: .25rem; width: calc(100% - .5rem); height: calc(100% - .5rem); object-fit: cover; object-position: 50% 60%; clip-path: var(--cut); filter: saturate(.45) brightness(.5); transition: filter .3s, transform .6s cubic-bezier(.2,.8,.2,1); }
 .mode::after { content: ''; position: absolute; inset: .25rem; clip-path: var(--cut); background: linear-gradient(transparent 38%, rgba(16,14,11,.92) 92%); }
 .mode:hover img { filter: saturate(.8) brightness(.8); }

@@ -29,6 +29,10 @@ export const SFX = {
     add(o, { d: 0.02, hp: 1500, g: 1.2, a: 0.0004, rng: r }); add(o, { w: 'sin', d: 0.5, f: [190, 40, 0.05], g: 1.5, a: 0.0008, r: 0.5 });
     add(o, { d: 0.5, lp: [5200, 260], g: 1.5, r: 0.42, rng: r }); drive(o, 2.6); slap(o, [[0.045, 0.3], [0.098, 0.2]]);
     clack(o, r, 0.43, 520, 0.2); clack(o, r, 0.56, 690, 0.24); return o; } },
+  fire_keraunos: { n: 3, lv: -10.5, ref: 11, max: 120, pr: 7, rev: 0.6, pv: 0.03, make(r) { // rayo: chasquido, desgarro y trueno corto
+    const o = buf(1.1);
+    add(o, { d: 0.01, hp: 3000, g: 1.5, a: 0.0003, rng: r }); add(o, { w: 'saw', d: 0.3, f: [2400, 140, 0.05], am: { f: 95, d: 0.9 }, lp: [7000, 900], g: 0.9, r: 0.25, rng: r }); add(o, { w: 'sin', d: 0.55, f: [150, 36, 0.06], g: 1.4, a: 0.0008, r: 0.5 });
+    for (let i = 0; i < 9; i++) add(o, { t: 0.03 + r() * 0.4, d: 0.012, hp: 2600, g: 0.5 * r() + 0.2, a: 0.0004, rng: r }); add(o, { d: 0.8, lp: [2600, 180], g: 0.8, r: 0.6, rng: r }); return drive(o, 2); } },
   fire_reaper: { n: 4, lv: -12, ref: 10, max: 115, pr: 6, rev: 0.4, pv: 0.02, make(r) { // fusil: golpe medio con anillo metálico
     const o = buf(0.5);
     add(o, { d: 0.014, hp: 1900, g: 1.3, a: 0.0003, rng: r }); add(o, { w: 'sin', d: 0.18, f: [310, 66, 0.024], g: 1.3, a: 0.0006, r: 0.17 });
@@ -41,7 +45,7 @@ export const SFX = {
     slap(o, [[0.06, 0.24], [0.13, 0.18], [0.21, 0.1]]); clack(o, r, 0.78, 1150, 0.16); clack(o, r, 0.98, 840, 0.18); return o; } },
   empty: { n: 2, lv: -27, ref: 3, max: 15, pr: 4, make(r) { const o = buf(0.09); clack(o, r, 0, 1900, 0.6); clack(o, r, 0.035, 1300, 0.35); return o; } },
   weapon: { n: 2, lv: -29, ref: 3, max: 14, pr: 3, make(r) { const o = buf(0.3); whoosh(o, r, 0, 0.16, 700, 1900, 0.35); clack(o, r, 0.12, 820, 0.5); clack(o, r, 0.19, 1240, 0.35); return o; } },
-  ...Object.fromEntries([['pulse', 1.3, 1500], ['wasp', 1.8, 1750], ['thunder', 2.3, 620], ['reaper', 2.2, 980], ['needle', 2.8, 1250]].map(([id, T, f]) => ['reload_' + id, {
+  ...Object.fromEntries([['pulse', 1.3, 1500], ['wasp', 1.8, 1750], ['thunder', 2.3, 620], ['reaper', 2.2, 980], ['needle', 2.8, 1250], ['keraunos', 2.4, 760]].map(([id, T, f]) => ['reload_' + id, {
     n: 1, lv: -25, ref: 3.5, max: 18, pr: 4, make(r) {
       const o = buf(T); whoosh(o, r, 0.02, 0.18, 500, 1200, 0.2);
       if (id === 'thunder') { for (let i = 0; i < 5; i++) { clack(o, r, T * (0.14 + i * 0.13), f * (0.96 + i * 0.03), 0.65); thud(o, r, T * (0.14 + i * 0.13) + 0.02, 170, 0.35, 0.06); } clack(o, r, T * 0.84, 480, 0.9); clack(o, r, T * 0.92, 700, 1); return o; }
@@ -83,6 +87,21 @@ export const SFX = {
   petrify: { n: 2, lv: -12, ref: 9, max: 60, pr: 8, rev: 0.6, make(r) { const o = buf(1.2); [74, 81, 86, 93].forEach((m, i) => modal(o, { t: i * 0.03, f: mtof(m), parts: GLASS, g: 0.4 })); stones(o, r, 0.05, 0.8, 18, 0.4, 700); thud(o, r, 0, 70, 1, 0.3); return o; } },
   beamUp: { n: 1, lv: -17, ref: 10, max: 60, pr: 8, rev: 0.3, make(r) { const o = buf(1.3); for (const k of [1, 1.01, 2.02]) add(o, { w: 'saw', d: 1.2, a: 0.9, h: 0.25, r: 0.05, f: [90 * k, 620 * k], lp: [500, 3800], am: { f: 24, d: 0.4 }, g: 0.4, rng: r }); return drive(o, 1.5); } },
   beam: { n: 2, lv: -10, ref: 11, max: 95, pr: 9, rev: 0.6, make(r) { const o = buf(1.1); thud(o, r, 0, 55, 1.5, 0.45); for (const k of [1, 1.5, 2.01]) add(o, { w: 'saw', d: 0.5, a: 0.002, r: 0.35, f: [900 * k, 120 * k], lp: [7000, 700], g: 0.6, rng: r }); add(o, { d: 0.5, bp: [4200, 700], g: 1, r: 0.4, rng: r }); return drive(o, 2.4); } },
+  // ───── La Vigilia ─────
+  moan: { n: 5, lv: -23, ref: 5, max: 34, pr: 3, rev: 0.45, pv: 0.12, make(r) { // garganta seca tras una máscara de bronce
+    const d = 0.9 + r() * 0.7, o = buf(d + 0.3), f = 78 + r() * 40; add(o, { w: 'saw', d, f: [f, f * (0.62 + r() * 0.3), d * 0.6], a: d * 0.3, r: d * 0.5, vib: { f: 5 + r() * 4, d: 0.03 }, bp: [420 + r() * 200, 260], bq: 1.6, g: 1, rng: r }); add(o, { d, a: d * 0.3, r: d * 0.5, bp: [900, 500], bq: 1.3, g: 0.45, gr: { rate: 34, d: 0.8 }, rng: r }); return drive(o, 1.5); } },
+  plankBreak: { n: 3, lv: -17, ref: 7, max: 45, pr: 5, rev: 0.35, pv: 0.06, make(r) { const o = buf(0.6); for (const t of [0, 0.05, 0.11]) add(o, { t, d: 0.05, bp: 900 + r() * 900, bq: 1.1, g: 1.1, a: 0.0006, rng: r }); thud(o, r, 0.02, 120, 1, 0.16); stones(o, r, 0.12, 0.45, 5, 0.35, 520); return drive(o, 1.6); } },
+  plankFix: { n: 3, lv: -18, ref: 6, max: 32, pr: 5, rev: 0.25, pv: 0.05, make(r) { const o = buf(0.45); thud(o, r, 0, 190, 1, 0.1); clack(o, r, 0.01, 480, 0.5); thud(o, r, 0.16, 230, 0.9, 0.08); clack(o, r, 0.17, 560, 0.45); return o; } },
+  seal: { n: 1, lv: -12.5, ref: 14, max: 90, pr: 8, rev: 0.7, make(r) { const o = buf(2.4); clack(o, r, 0, 310, 1.2); clack(o, r, 0.09, 230, 1); add(o, { t: 0.1, d: 1.2, a: 0.1, r: 0.4, lp: [700, 200], g: 1, gr: { rate: 26, d: 0.8 }, rng: r }); stones(o, r, 0.15, 1.3, 14, 0.5, 260); thud(o, r, 1.25, 44, 1.8, 0.6); return o; } },
+  urnSpin: { n: 1, lv: -18, ref: 9, max: 55, pr: 7, rev: 0.6, make(r) { const o = buf(3.3); let t = 0; for (let i = 0; t < 2.9; i++) { pluck(o, { t, f: mtof([62, 63, 66, 69, 70, 74, 75, 78][(i * 5) % 8]), g: 0.55, rng: r }); t += 0.085 + 0.26 * (t / 2.9) ** 2; } return o; } },
+  urnGive: { n: 1, lv: -17, ref: 9, max: 55, pr: 7, rev: 0.6, make(r) { const o = buf(1.8); thud(o, r, 0, 90, 0.7, 0.2); [62, 66, 69, 74].forEach((m) => modal(o, { t: 0.02, f: mtof(m + 12), parts: BELL, g: 0.4 })); return o; } },
+  kindle: { n: 1, lv: -11.5, pr: 9, rev: 0.8, make(r) { const o = buf(3.6); whoosh(o, r, 0, 0.9, 200, 1500, 1.2, 0.8); thud(o, r, 0.7, 42, 1.8, 0.8); add(o, { t: 0.65, d: 2.4, a: 0.05, r: 1.4, lp: [1800, 260], g: 0.8, gr: { rate: 18, d: 0.5 }, rng: r }); horn(o, r, 0.75, mtof(50), 2.2, 0.8, 5); horn(o, r, 0.77, mtof(57), 2.2, 0.6, 5); horn(o, r, 1.1, mtof(62), 1.9, 0.5, 5); return o; } },
+  offering: { n: 1, lv: -17, ref: 8, max: 45, pr: 8, rev: 0.6, make(r) { const o = buf(2); whoosh(o, r, 0, 0.5, 500, 2200, 0.5); [57, 62, 66, 69, 73].forEach((m, i) => pluck(o, { t: 0.1 + i * 0.075, f: mtof(m + 12), g: 0.6, rng: r })); modal(o, { t: 0.5, f: mtof(86), parts: BELL, g: 0.35 }); return o; } },
+  forge: { n: 1, lv: -14, ref: 10, max: 60, pr: 8, rev: 0.6, make(r) { const o = buf(2.2); for (const [t, g] of [[0, 0.8], [0.32, 0.9], [0.64, 1.3]]) { modal(o, { t, f: 610, parts: METAL, g }); thud(o, r, t, 130, g, 0.14); } add(o, { t: 0.7, d: 1.1, a: 0.01, r: 0.8, hp: 2600, g: 0.5, rng: r }); return o; } },
+  fallen: { n: 1, lv: -14, pr: 9, rev: 0.6, make(r) { const o = buf(1.9); thud(o, r, 0, 52, 1.6, 0.5); horn(o, r, 0.05, mtof(51), 1.3, 0.8, 3); horn(o, r, 0.05, mtof(50), 1.5, 0.8, 3); return o; } },
+  raised: { n: 1, lv: -17, pr: 8, rev: 0.6, make(r) { const o = buf(1.5); [50, 57, 62, 66].forEach((m, i) => pluck(o, { t: i * 0.08, f: mtof(m + 12), g: 0.7, rng: r })); thud(o, r, 0.24, 80, 0.7, 0.2); return o; } },
+  boon: { n: 1, lv: -15, pr: 8, rev: 0.7, make(r) { const o = buf(2.2); horn(o, r, 0, mtof(62), 0.9, 0.8, 6); horn(o, r, 0.18, mtof(69), 1.3, 0.9, 6); [74, 78, 81].forEach((m, i) => modal(o, { t: 0.18 + i * 0.06, f: mtof(m), parts: BELL, g: 0.35 })); return o; } },
+  hush: { n: 1, lv: -17, pr: 8, rev: 0.8, make(r) { const o = buf(3); [[0, 57], [0.35, 54], [0.8, 50]].forEach(([t, m]) => { pluck(o, { t, f: mtof(m), g: 0.9, rng: r }); pluck(o, { t: t + 0.02, f: mtof(m - 12), g: 0.6, rng: r }); }); return o; } },
   waveHorn: { n: 1, lv: -14, pr: 9, rev: 0.7, make(r) { const o = buf(2.6); horn(o, r, 0, 73.4, 1, 1.1); horn(o, r, 0.02, 110, 1, 0.7); horn(o, r, 0.75, 98, 1.5, 1.2); horn(o, r, 0.77, 146.8, 1.5, 0.8); for (const t of [0, 0.75]) thud(o, r, t, 48, 1.5, 0.5); return o; } },
   hop: { n: 3, lv: -22, ref: 6, max: 30, pr: 5, rev: 0.2, pv: 0.03, make(r) { const o = buf(0.35); whoosh(o, r, 0, 0.2, 500, 2100, 1); thud(o, r, 0, 130, 0.6, 0.08); return o; } },
   spikeWarn: { n: 2, lv: -24, ref: 5, max: 18, pr: 5, make(r) { const o = buf(0.45); for (let i = 0; i < 4; i++) clack(o, r, i * 0.1, 900 + i * 120, 0.5); return o; } },

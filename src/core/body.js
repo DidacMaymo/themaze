@@ -1,5 +1,5 @@
 // Movimiento de un cuerpo (jugador local y bots usan EXACTAMENTE lo mismo).
-import { MOVE, WEAPONS, CHARS, RULES } from './config.js';
+import { MOVE, WEAPONS, CHARS, RULES, PERKS, VIGIL } from './config.js';
 
 export function makeBody(x = 0, z = 0, yaw = 0) {
   return { x, y: 0, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0, onGround: true, dash: null, justLanded: false, justJumped: false,
@@ -14,6 +14,8 @@ export function speedMul(p, inMiasma = false) {
   if (p.fx?.over > 0) m *= CHARS.kite.ult.speed;
   if (p.fx?.ghost > 0) m *= CHARS.vesper.ult.speed;
   if (inMiasma) m *= CHARS.mora.ult.slow;
+  if (p.perks?.includes('hermes')) m *= PERKS.hermes.speed;
+  if (p.down > 0) m *= VIGIL.downSpeed;
   if (p.fx?.root > 0) m = 0;
   return m;
 }

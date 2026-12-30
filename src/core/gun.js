@@ -1,21 +1,25 @@
 // Estado del arma en mano: cadencia, cargador, dispersión y cálculo de impactos.
-import { WEAPONS, MOVE } from './config.js';
+import { WEAPONS, MOVE, VIGIL } from './config.js';
 import { dirFrom } from './world.js';
 
 export class Gun {
-  constructor(id = 'pulse') { this.mags = {}; this.set(id); }
+  /** `limited`: con munición de reserva (La Vigilia). En los demás modos es infinita. */
+  constructor(id = 'pulse', limited = false) { this.mags = {}; this.res = limited ? { ...VIGIL.reserve } : null; this.set(id); }
+  /** Reserva al máximo: de un arma o de todas. */
+  restock(id) { if (this.res) Object.assign(this.res, id ? { [id]: VIGIL.reserve[id] } : VIGIL.reserve); }
+  get reserve() { return this.res ? this.res[this.id] : Infinity; }
   set(id, equipTime = 0.35) {
     if (this.id) this.mags[this.id] = this.ammo;
     this.id = id; this.w = WEAPONS[id];
     this.ammo = this.mags[id] ?? this.w.mag; this.cd = equipTime; this.reloading = 0; this.bloom = 0;
   }
   refill() { this.mags = {}; this.ammo = this.w.mag; this.reloading = 0; this.bloom = 0; }
-  update(dt, rate = 1) {
+  update(dt, rate = 1, quick = 1) {
     this.cd = Math.max(0, this.cd - dt * rate);
     this.bloom = Math.max(0, this.bloom - dt * 3.5);
-    if (this.reloading > 0) { this.reloading -= dt * rate; if (this.reloading <= 0) { this.reloading = 0; this.ammo = this.w.mag; } }
+    if (this.reloading > 0) { this.reloading -= dt * rate * quick; if (this.reloading <= 0) { this.reloading = 0; const n = Math.min(this.w.mag - this.ammo, this.reserve); this.ammo += n; if (this.res) this.res[this.id] -= n; } }
   }
-  reload() { if (this.reloading > 0 || this.ammo >= this.w.mag) return false; this.reloading = this.w.reload; return true; }
+  reload() { if (this.reloading > 0 || this.ammo >= this.w.mag || this.reserve <= 0) return false; this.reloading = this.w.reload; return true; }
   canFire() { return this.cd <= 0 && this.reloading <= 0 && this.ammo > 0; }
   /** Dispersión actual en radianes. */
   spread(ads, speed, onGround = true, low = false) {
@@ -44,6 +48,7 @@ export function rayBody(o, d, p, r = 0.42, h = 0) {
   if (t < 0) return null;
   const y = (o.y + d.y * t - (p.y || 0)) * (p.low ? MOVE.height / MOVE.lowH : 1); // agachado, el cuerpo entero cabe en lowH
   if (y < 0 || y > (h || MOVE.height)) return null;
+  if (h && p.headAt && y > p.headAt) return { t, head: true };
   if (!h && y > MOVE.head) { // cabeza: más estrecha que el cuerpo
     const near = -b / a, px = ox + d.x * near, pz = oz + d.z * near;
     return Math.hypot(px, pz) <= 0.24 ? { t, head: true } : null;

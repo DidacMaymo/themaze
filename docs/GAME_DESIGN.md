@@ -2,7 +2,7 @@
 
 **En una frase:** cuatro competidores, un laberinto que se mueve y una sola salida. No gana quien más mata: gana quien escapa.
 
-Dos juegos con los mismos personajes, armas y movimiento: **Sigilos** (el original, descrito aquí) y **Super Maze** (más abajo).
+Tres juegos con los mismos personajes, armas y movimiento: **Sigilos** (el original, descrito aquí), **Super Maze** y **La Vigilia** (más abajo).
 
 ## Movimiento
 Rápido y encadenable, al estilo Apex: la velocidad se gana y se conserva.
@@ -54,6 +54,17 @@ La tensión: explorar en silencio, pelear por la ventaja del hilo o cazar a quie
 Fijo: Corazón (centro), bóvedas (esquinas), santuarios, puertas (centro de cada lado), galerías rectas Corazón–puerta.
 Cambia cada ronda: pasillos, entradas a las salas, muros móviles, viales, y qué puerta se abre.
 
+## La Vigilia
+Cooperativo de 1 a 4: supervivencia por oleadas. No hay salida ni victoria, solo hasta dónde llegáis. Toma la estructura clásica del género; mapa, criaturas, nombres, arte y sonido son propios.
+- **Los Perdidos.** Quienes no encontraron la salida, tras una máscara de bronce. Entran por grietas del muro o salen del suelo; cada oleada son más, más duros y más rápidos. Desde la 3 se suman los villanos del Super Maze, y cada 5 baja un **Minotauro**.
+- **Grietas.** Cinco tablas cada una: ellos las arrancan, tú las repones con F y cobras (con tope por oleada).
+- **Óbolos.** Por impacto y por baja; la máscara y el cuerpo a cuerpo pagan más. Se gastan en sellos (abren salas), armas de los muros, munición, la **urna** (arma al azar; se muda al agotarse) y ofrendas.
+- **La Llama.** Prenderla en el Oráculo despierta los altares y la forja.
+- **Ofrendas.** Piel de león (menos daño), Sandalias aladas (velocidad), Manos de bronce (recarga), Semilla de granada (te levanta sola una vez) y Égida (armadura en cada oleada). Se pierden al caer.
+- **Forja de Hefesto.** Mejora mucho el arma. **Keraunos**, el rayo que salta entre enemigos, solo sale de la urna.
+- **Dones.** Algunas bajas sueltan uno: matar de un golpe, óbolos dobles, munición, todas las grietas selladas o limpiar la oleada.
+- **Caer.** Quien cae se arrastra con la pistola 32 s; un aliado lo levanta manteniendo F. Quien muere vuelve en la oleada siguiente. Si caen todos, se acaba.
+
 ## Personajes
 Una habilidad (Q) y una definitiva (X). Las armas son iguales para todos, así el equilibrio solo depende de las habilidades.
 Cada Q domina una dimensión y tiene contrajuego.
@@ -79,6 +90,8 @@ Un estadio mítico: el laberinto de Dédalo convertido en deporte televisado.
 Bots de nivel medio, 4 jugadores (lo justo es 25 %), con el movimiento nuevo.
 - **Sigilos**, 716 rondas (margen ±4): Kite 28,1 · Brann 27,5 · Nox 25,9 · Iria 25,2 · Mora 22,3 · Vesper 20,7. Mediana 80 s. Quien queda marcado primero pierde el 70 % de las rondas: hay remontada de sobra.
 - **Super Maze con oleadas**, solo 114 rondas (margen ±7 a ±14): Iria 30,4 · Mora 28,8 · Kite 23,7 · Vesper 22,9 · Brann 22,2 · Nox 20,3. Mediana 83 s, 9,6 muertes por ronda (4,3 antes de las oleadas), 100 % acaba en escape. Los bots no esquivan ni a la Gorgona ni al Cíclope: con personas será más fácil. Si Iria sigue arriba, bajar `MAZE.iriaThread`.
+
+- **La Vigilia**, pocas partidas (orientativo): en solitario la mediana es la oleada 7; cuatro bots medios llegan a la 13-14. `npm run sim:vigil -- 8 4 1`.
 
 Los bots no miden el engaño (Nox) ni la información compartida (Iria): son los primeros a vigilar con personas. Antes del movimiento nuevo, en equipos Nox salió algo fuerte (56 %) y las rondas, cortas; está sin volver a medir.
 Repetir: `npm run sim -- --rounds 1500 --skill 1`; probar números sin tocar nada: `--set RULES.extractTime=12`.

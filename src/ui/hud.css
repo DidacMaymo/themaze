@@ -91,3 +91,22 @@
 .beast b { font-size: 1.1rem; } .beast .ico { width: 1.4rem; height: 1.4rem; display: block; }
 .beast-bar { grid-column: 1 / 3; height: .55rem; background: rgba(12, 10, 8, .75); overflow: hidden; } .beast-bar i { display: block; height: 100%; background: #ff4a2a; transform: scaleX(var(--v, 1)); transform-origin: left; transition: transform .15s; }
 .beast.stun .beast-bar i { background: #e2b04a; }
+
+/* La Vigilia */
+.clock.wave .clock-num { color: var(--gold); } .clock.wave .clock-ring .fg { stroke: #ff7a4d; } .clock.long .clock-num { font-size: 1.45rem; padding: .3rem 0; }
+.chip .pips { align-items: center; } .chip .pips em { font: 800 .95rem/1 'Alegreya Sans', sans-serif; color: var(--gold); min-width: 2.6rem; } .chip .pips b { width: .55rem; height: .55rem; }
+.chip.fallen { background: #7c1f13; animation: beat 1s infinite; }
+.use { left: 50%; top: 60%; transform: translateX(-50%); display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: .15rem .7rem; padding: .5rem 1rem; background: rgba(16,14,11,.86); white-space: nowrap; }
+.use-ico { font-size: 1.9rem; display: flex; color: var(--gold); } .use-ico .gun { font-size: 1.5rem; } .use-txt { display: grid; line-height: 1.15; } .use-txt b { font-size: 1.25rem; font-weight: 800; } .use-txt small { font-size: 1rem; color: var(--dim); } .use-txt small:empty { display: none; }
+.use-price { font: 900 1.9rem/1 'Big Shoulders Display', Impact, sans-serif; color: var(--gold); padding-left: .4rem; } .use.no .use-price, .use.no small { color: #ff8d7d; } .use.no .use-ico { opacity: .5; }
+.use-bar { grid-column: 1 / 5; height: .35rem; background: #4a4034; margin-top: .3rem; } .use-bar i, .down-bar i { display: block; height: 100%; background: var(--gold); transform: scaleX(var(--v, 0)); transform-origin: left; }
+.offerings { left: 1rem; bottom: 3.9rem; display: flex; gap: .35rem; } .offerings span { width: 2.3rem; height: 2.3rem; display: grid; place-items: center; font-size: 1.5rem; background: var(--c); color: #100e0b; text-shadow: none; }
+:has(> .offerings:not([hidden]):not(:empty)) > .got { bottom: 6.7rem; }
+.gains { left: 9.5rem; bottom: 1.3rem; } .gains span { position: absolute; left: var(--x); bottom: 0; font: 900 1.4rem/1 'Big Shoulders Display', Impact, sans-serif; color: #ffd36f; white-space: nowrap; animation: gain 1s ease-out forwards; } .gains .out { color: #ff8d7d; }
+@keyframes gain { from { transform: translateY(0); opacity: 1; } 60% { opacity: 1; } to { transform: translateY(-2.6rem); opacity: 0; } }
+.boons { top: 10.2rem; left: 50%; transform: translateX(-50%); display: flex; gap: .5rem; } .boon { position: relative; display: flex; align-items: center; gap: .45rem; padding: .35rem .8rem .5rem; background: rgba(16,14,11,.84); color: var(--c); font-weight: 800; font-size: 1.1rem; white-space: nowrap; } .boon i { position: absolute; inset: auto 0 0 0; height: .22rem; background: var(--c); transform: scaleX(var(--v, 1)); transform-origin: left; } .boon.last { animation: beat .6s infinite; }
+.vhint .obj-txt { font-size: 1.1rem; font-weight: 700; } .vbeast { top: 13.2rem; }
+.gun.forged .gun-name { color: #ffb12e; } .gun.forged .ammo-num { color: #ffd36f; }
+.downveil { inset: 0; background: radial-gradient(ellipse at center, rgba(120,20,10,.12) 30%, rgba(70,8,4,.82)); } .downed { left: 50%; bottom: 13rem; transform: translateX(-50%); width: 24rem; display: grid; justify-items: center; gap: .35rem; font-weight: 700; font-size: 1.15rem; } .downed b { font: 900 2.6rem/1 'Big Shoulders Display', Impact, sans-serif; color: #ff8d7d; } .down-bar { width: 100%; height: .7rem; background: rgba(16,14,11,.85); } .down-bar i { background: #ff5a45; } .downed.up b { color: #9be8c0; } .downed.up .down-bar i { background: #35d0ba; }
+.score .perks { display: flex; gap: .25rem; font-size: 1.2rem; }
+@media (prefers-reduced-motion: reduce) { .chip.fallen, .boon.last { animation: none; } }

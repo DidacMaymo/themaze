@@ -21,7 +21,8 @@ const POSE = {
   needle: { hip: [0.14, -0.21, -0.31], ads: 0.2, k: [0.1, 0.16, 0.05], rack: [0.05, 0.08, 0.06] },
 };
 // Encuadre en cadera: escala y desplazamiento del conjunto. Regla: nada dentro del 40 % × 45 % central y < 12 % de la pantalla.
-export const HIP = { pulse: [0.62, 0.155, -0.035, -0.12], wasp: [0.62, 0.2, -0.045, -0.12], thunder: [0.62, 0.21, -0.045, -0.12], reaper: [0.62, 0.21, -0.045, -0.11], needle: [0.55, 0.26, -0.05, -0.15] };
+POSE.keraunos = { ...POSE.thunder, k: [0.06, 0.13, 0.05] };
+export const HIP = { keraunos: [0.6, 0.21, -0.045, -0.1], pulse: [0.62, 0.155, -0.035, -0.12], wasp: [0.62, 0.2, -0.045, -0.12], thunder: [0.62, 0.21, -0.045, -0.12], reaper: [0.62, 0.21, -0.045, -0.11], needle: [0.55, 0.26, -0.05, -0.15] };
 const geoCache = new Map();
 function armGeo(char) {
   if (geoCache.has(char)) return geoCache.get(char);

@@ -28,10 +28,30 @@ export class World {
       for (const c of seen) this.propGrid[c].push(p);
     }
     this.fields = new Map();
+    if (maze.game === 'vigil') this.initVigil(maze);
   }
 
+  // --- La Vigilia: sellos de pago y grietas ---
+  initVigil(maze) {
+    this.cracks = new Set(maze.cracks.map((c) => c.e)); this.frames = new Map();
+    for (const c of maze.cracks) { // se dispara a través: jambas y antepecho, no un muro entero
+      const b = this.boxes[c.e], ax = b.w > b.d, side = (CELL + WALL_T - 2.4) / 2, o = (2.4 + side) / 2;
+      this.frames.set(c.e, [-o, o].map((u) => ({ ...b, x: b.x + (ax ? u : 0), z: b.z + (ax ? 0 : u), w: ax ? side : WALL_T, d: ax ? WALL_T : side })).concat({ ...b, h: 0.85 }));
+    }
+    this.setDoors(maze.doors.map(() => 0));
+  }
+  /** `open`: lista de 0/1 por sello. Recalcula rutas y zonas abiertas solo si algo cambia. */
+  setDoors(open) {
+    const key = open.join(''); if (key === this.doorKey) return; this.doorKey = key;
+    this.shut = new Set(this.cracks); this.zones = new Set(['A']); this.fields.clear();
+    const D = this.maze.doors; D.forEach((d, i) => { if (!open[i]) this.shut.add(d.e); });
+    for (let n = 0; n < D.length; n++) D.forEach((d, i) => { if (open[i] && d.zones.some((z) => this.zones.has(z))) d.zones.forEach((z) => this.zones.add(z)); });
+  }
+  /** ¿Se puede estar aquí? En La Vigilia, solo en zonas abiertas. */
+  allowed(x, z) { return !this.zones || this.zones.has(this.roomAt(x, z)); }
+
   setShift(n) { this.shift = n; }
-  edgeClosed(e) { return isClosed(this.maze.edges[e], this.shift) || (this.locked && this.doorSet.has(e)); }
+  edgeClosed(e) { return isClosed(this.maze.edges[e], this.shift) || (this.locked && this.doorSet.has(e)) || !!this.shut?.has(e); }
 
   /** Cajas sólidas alrededor de una celda. */
   boxesNear(cx, cy, out = []) {
@@ -49,6 +69,7 @@ export class World {
   /** Empuja un círculo fuera de las cajas. Devuelve true si tocó algo. `ghost`: ignora todo menos el borde. */
   resolve(p, r = MOVE.radius, ghost = false) {
     let touched = false;
+    if (ghost && this.zones) { if (this.allowed(p.x, p.z)) { p.okx = p.x; p.okz = p.z; } else if (p.okx !== undefined) { p.x = p.okx; p.z = p.okz; } } // sin salir de lo abierto
     if (!ghost) {
       for (let it = 0; it < 3; it++) {
         let any = false;
@@ -115,7 +136,7 @@ export class World {
     let tx = Math.abs(d.x) < 1e-9 ? Infinity : (c0.x + sx * CELL / 2 - o.x) / d.x, ty = Math.abs(d.z) < 1e-9 ? Infinity : (c0.z + sy * CELL / 2 - o.z) / d.z;
     for (let i = 0, t = 0; i < N * 3 && t <= best.t + CELL; i++) {
       if (!inGrid(cx, cy)) break;
-      for (const e of [edgeId(0, cx, cy), edgeId(0, cx, cy + 1), edgeId(1, cx, cy), edgeId(1, cx + 1, cy)]) if (this.edgeClosed(e)) test(this.boxes[e]);
+      for (const e of [edgeId(0, cx, cy), edgeId(0, cx, cy + 1), edgeId(1, cx, cy), edgeId(1, cx + 1, cy)]) if (this.edgeClosed(e)) { const f = this.frames?.get(e); if (f) f.forEach(test); else test(this.boxes[e]); }
       for (const p of this.propGrid[idx(cx, cy)]) test(p);
       if (tx < ty) { t = tx; tx += tdx; cx += sx; } else { t = ty; ty += tdy; cy += sy; }
     }
@@ -133,7 +154,7 @@ export class World {
     const c = this.g.idx(...this.g.worldToCell(x, z)), key = c * 2 + (this.shift % 2);
     if (!this.fields.has(key)) {
       if (this.fields.size > 400) this.fields.clear();
-      this.fields.set(key, distField(this.maze, c, this.shift));
+      this.fields.set(key, distField(this.maze, c, this.shift, this.shut));
     }
     return this.fields.get(key);
   }
@@ -147,7 +168,7 @@ export class World {
       let go = null;
       for (let i = 0, k = x * 7 + y * 3; i < 4; i++) { // a igual distancia, sin preferir siempre el norte
         const [dx, dy] = DIRS[(i + k) % 4], nx = x + dx, ny = y + dy;
-        if (inGrid(nx, ny) && f[idx(nx, ny)] === d - 1 && !isClosed(this.maze.edges[edgeBetween(x, y, nx, ny)], this.shift)) { go = [nx, ny]; break; }
+        if (inGrid(nx, ny) && f[idx(nx, ny)] === d - 1 && !this.edgeClosed(edgeBetween(x, y, nx, ny))) { go = [nx, ny]; break; }
       }
       if (!go) break;
       [x, y] = go; d--; out.push(cellToWorld(x, y));
@@ -157,7 +178,7 @@ export class World {
   }
   roomAt(x, z) { return this.maze.room[this.g.idx(...this.g.worldToCell(x, z))]; }
   /** Donde se compra: las bóvedas o, en Super Maze, el Claro. */
-  isShop(x, z) { const r = this.roomAt(x, z); return !!r && (this.maze.game === 'maze' ? r === 'heart' : r.startsWith('vault')); }
+  isShop(x, z) { const r = this.roomAt(x, z); return !!r && this.maze.game !== 'vigil' && (this.maze.game === 'maze' ? r === 'heart' : r.startsWith('vault')); }
   /** Zona sin daño: solo el Claro de Super Maze. */
   isSafe(x, z) { return this.maze.game === 'maze' && this.roomAt(x, z) === 'heart'; }
 
@@ -169,6 +190,7 @@ export class World {
       const q = { x: p.x + d.x * t, y: 0, z: p.z + d.z * t }, r = { ...q };
       if (Math.abs(q.x) > this.half - 0.7 || Math.abs(q.z) > this.half - 0.7) return null;
       this.resolve(r);
+      if (!this.allowed(r.x, r.z)) return null;
       if (Math.hypot(r.x - q.x, r.z - q.z) < 0.05) return r;
     }
     return null;

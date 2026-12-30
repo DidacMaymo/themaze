@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run tests/unit",
     "sim": "node tools/balance.mjs",
+    "sim:vigil": "node tools/vigil-sim.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

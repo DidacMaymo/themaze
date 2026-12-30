@@ -1,6 +1,6 @@
 // Modelos de los villanos del Super Maze (el duende y el minotauro están en mobs.js). Huesos como los de los personajes.
 import * as THREE from 'three';
-import { Sculpt, mat, ball, bar, horn, ring, rbox, cloth, lathe } from './sculpt.js';
+import { Sculpt, mat, ball, bar, horn, ring, rbox, cloth, lathe, prof } from './sculpt.js';
 
 const { sin, cos, PI } = Math;
 export const both = (J) => { for (const k of Object.keys(J)) if (k.endsWith('R')) J[k.slice(0, -1) + 'L'] = [-J[k][0], J[k][1], J[k][2]]; return J; };
@@ -91,4 +91,27 @@ export function cyclopsModel() {
   });
   const hp = [0.02, -0.58, -0.14]; S.add(new THREE.CylinderGeometry(0.13, 0.11, 1.15, 12).rotateX(PI / 2), stone, 'foreR', { p: [hp[0], hp[1], hp[2] - 0.45] }); S.add(rbox(0.42, 0.42, 0.16, 0.03), stone, 'foreR', { p: [hp[0], hp[1], hp[2] - 1.06] }); S.add(new THREE.CylinderGeometry(0.2, 0.15, 0.14, 12).rotateX(-PI / 2), stone, 'foreR', { p: [hp[0], hp[1], hp[2] - 0.93] });
   return { J, geo: S.build(0.048) };
+}
+
+/** El Perdido: competidor de otra noche. Túnica raída, costillas al aire y media máscara de bronce que aún arde por dentro. */
+export function lostModel() {
+  const J = both({ hips: [0, 0.98, 0], chest: [0, 1.2, 0], head: [0, 1.6, -0.03], armR: [0.21, 1.46, 0], foreR: [0.25, 1.17, 0], thighR: [0.1, 0.95, 0], shinR: [0.12, 0.5, -0.01] }), S = new Sculpt(J);
+  const skin = mat('#7b7f74', 0, 0.78), pale = mat('#a39f8d', 0, 0.72), rag = mat('#5b3528', 0, 0.95), rag2 = mat('#38261f', 0, 0.96), bronze = mat('#a9793c', 0.95, 0.38), rust = mat('#4f3a26', 0.8, 0.6), hole = mat('#0c0908', 0, 1), eye = mat('#ff7a2c', 0, 0.4, 6), strap = mat('#2a1c14', 0, 0.8);
+  S.add(ball(0.16, 1.05, 0.85, 0.8), rag2, 'hips'); S.add(ring(0.17, 0.022, 26), strap, 'hips', { p: [0, 0.06, 0], r: [PI / 2, 0, 0], s: [1.04, 0.84, 1] });
+  for (let i = 0; i < 5; i++) { const a = i / 5 * PI * 2 + 0.3; S.add(cloth({ h: 0.42 + (i % 3) * 0.1, w: [0.13, 0.16], R: 0.17, rag: 0.85, folds: 2, seed: 21 + i }), i % 2 ? rag : rag2, 'hips', { p: [sin(a) * 0.15, 0.07, cos(a) * 0.13], r: [0.08 * cos(a), a, -0.08 * sin(a)] }); }
+  S.add(bar([0, -0.18, 0.01], [0, 0.1, 0.02], 0.1, 0.12, 12), skin, 'chest'); S.add(ball(0.19, 1.05, 1.05, 0.72), skin, 'chest', { p: [0, 0.18, 0.01] });
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) S.add(horn([[s * 0.16, 0.24 - i * 0.065, 0.02], [s * 0.12, 0.215 - i * 0.065, -0.115], [s * 0.02, 0.2 - i * 0.065, -0.142]], [0.012, 0.014, 0.008], 5, 8), pale, 'chest');
+  S.add(cloth({ h: 0.4, w: [0.2, 0.15], R: 0.19, rag: 0.7, folds: 2, seed: 5 }), rag, 'chest', { p: [0.05, 0.3, 0.13], r: [0, 0, 0.2] }); S.add(bar([0.17, 0.32, -0.05], [-0.14, -0.05, -0.13], 0.022, 0.018, 6), strap, 'chest'); S.add(lathe([[0.02, 0.13], [0.1, 0.1], [0.135, 0], [0.12, -0.03]], 16), rust, 'chest', { p: [-0.24, 0.27, 0], r: [0, 0, 0.5] });
+  S.add(bar([0, -0.16, 0.02], [0, 0.02, 0], 0.055, 0.05), skin, 'head'); S.add(ball(0.115, 0.92, 1.18, 1.02), pale, 'head', { p: [0, 0.09, 0] }); S.add(ball(0.07, 0.9, 0.5, 0.9, 10), hole, 'head', { p: [0, 0, -0.07] });
+  // máscara: entera a un lado, partida al otro
+  S.add(ball(0.125, 0.92, 1.28, 0.62), bronze, 'head', { p: [0.008, 0.09, -0.05] }); S.add(prof([[-0.012, 0.0], [0.012, 0.0], [0.03, 0.1], [0.008, 0.2], [-0.016, 0.24], [0.002, 0.13]], 0.012, 0.002), hole, 'head', { p: [-0.045, -0.01, -0.128], r: [0, PI / 2, 0.15] });
+  S.add(horn([[0, 0.15, -0.115], [0, 0.07, -0.148], [0, 0.055, -0.118]], [0.012, 0.018, 0.007], 6, 7), bronze, 'head'); S.add(ball(0.034, 1.25, 0.55, 0.5, 8), hole, 'head', { p: [0, 0.0, -0.117] }); S.add(ring(0.118, 0.012, 26, PI), bronze, 'head', { p: [0, 0.13, -0.03], r: [0.3, 0, 0] });
+  S.add(horn([[0.06, 0.21, -0.03], [0.1, 0.3, -0.01], [0.09, 0.37, 0.03]], [0.026, 0.02, 0.002], 7, 7), rust, 'head');
+  S.pair(() => {
+    S.add(ball(0.026, 1.35, 0.8, 0.6, 10), hole, 'head', { p: [0.045, 0.11, -0.118] }); S.add(ball(0.017, 1.3, 0.75, 0.6, 8), eye, 'head', { p: [0.045, 0.11, -0.131] });
+    S.add(ball(0.066, 1, 1, 1, 12), skin, 'armR'); S.add(bar([0, 0, 0], [0.04, -0.28, 0], 0.052, 0.038), skin, 'armR'); S.add(bar([0, 0, 0], [0.01, -0.25, -0.03], 0.038, 0.027), pale, 'foreR'); S.add(ring(0.036, 0.013, 14), rust, 'foreR', { p: [0.01, -0.2, -0.024], r: [PI / 2, 0, 0] }); S.add(ball(0.038, 0.8, 1.2, 1, 10), skin, 'foreR', { p: [0.012, -0.29, -0.036] });
+    for (let i = 0; i < 4; i++) S.add(horn([[0.012, -0.31, -0.06 + i * 0.016], [0.02, -0.37, -0.075 + i * 0.022], [0.006, -0.42, -0.062 + i * 0.022]], [0.011, 0.009, 0.0015], 5, 6), pale, 'foreR');
+    S.add(bar([0, 0, 0], [0.02, -0.44, -0.01], 0.076, 0.05), skin, 'thighR'); S.add(bar([0, 0, 0], [0, -0.42, 0.03], 0.048, 0.03), skin, 'shinR'); S.add(ball(0.052, 0.85, 0.55, 1.9, 10), skin, 'shinR', { p: [0, -0.46, -0.03] }); S.add(ring(0.045, 0.012, 14), strap, 'shinR', { p: [0, -0.32, 0.022], r: [PI / 2, 0, 0] });
+  });
+  return { J, geo: S.build(0.024) };
 }

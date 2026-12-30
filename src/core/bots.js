@@ -1,6 +1,6 @@
 // Rivales controlados por la máquina. Usan el mismo cuerpo, la misma arma y las mismas órdenes que un humano,
 // y solo la información que un humano tendría: lo que ven, lo que oyen, revelados, marcado y haces de luz.
-import { WEAPONS, ITEMS, CHARS, MOVE, MELEE, NADE } from './config.js';
+import { WEAPONS, ITEMS, CHARS, MOVE, MELEE, NADE, VIGIL, PERKS } from './config.js';
 import { DIRS } from './maze.js';
 import { hazardAt } from './supermaze.js';
 import { makeBody, stepBody, startDash, speedMul } from './body.js';
@@ -23,7 +23,7 @@ const SKILL = {
   doubt:                    [2.6, 1.5, 0.9],       // s que tarda en descubrir un señuelo
   lost:                     [0.3, 0.08, 0],        // probabilidad de tomar un rodeo
 };
-const RANGE = { pulse: 11, wasp: 7, thunder: 3.5, reaper: 15, needle: 24 }; // distancia preferida
+const RANGE = { pulse: 11, wasp: 7, thunder: 3.5, reaper: 15, needle: 24, keraunos: 12 }; // distancia preferida
 const EYE = MOVE.eye;
 const r2 = (v) => Math.round(v * 100) / 100;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -73,7 +73,8 @@ export class BotBrain {
     if (m.phase !== 'live') { p.vx = p.vz = 0; p.ads = p.walk = p.low = p.slide = p.reloading = false; this.b.vx = this.b.vz = 0; return; }
     this.sync(p);
     const over = p.fx.over > 0;
-    this.gun.update(dt, over ? CHARS.kite.ult.rate : 1);
+    this.gun.update(dt, over ? CHARS.kite.ult.rate : 1, p.perks?.includes('bronze') ? PERKS.bronze.reload : 1);
+    if (p.down > 0 && this.gun.id !== 'pulse') this.gun.set('pulse');
 
     if (this.T >= this.nextSee) { this.nextSee = this.T + 0.1; this.see(p); }
     this.feelPain(p);
@@ -96,7 +97,7 @@ export class BotBrain {
     this.wantDash = false;
     const inGas = m.ents.some((e) => e.kind === 'miasma' && !e.dead && m.byId.get(e.owner)?.team !== p.team && inMiasma(this.world, e, p));
     const pub = this.pub || (this.pub = {}); // lo mismo que speedMul lee del snapshot
-    pub.weapon = p.weapon; pub.sigils = m.carried(p); pub.fx = p.fx;
+    pub.weapon = p.weapon; pub.sigils = m.carried(p); pub.fx = p.fx; pub.perks = p.perks; pub.down = p.down;
     stepBody(this.world, this.b, this.input, dt, speedMul(pub, inGas), p.fx.ghost > 0);
     this.gas = inGas;
     this.publish(p);
@@ -206,7 +207,7 @@ export class BotBrain {
     for (const e of m.ents) if (e.kind === 'decoy' && m.byId.get(e.owner).team !== p.team) look(e, e);
     if (m.mobs) for (const o of m.mobs.list) { // los monstruos solo cuentan de cerca
       if (!o.on) { if (this.mem.get(o.id)) this.mem.delete(o.id); continue; }
-      if (dist2d(o, b) < (o.type === 'boss' ? 20 : 15)) look(o, o); else { const r = this.mem.get(o.id); if (r) r.vis = r.live = false; }
+      if (dist2d(o, b) < (m.vigil ? 26 : o.type === 'boss' ? 20 : 15)) look(o, o); else { const r = this.mem.get(o.id); if (r) r.vis = r.live = false; }
     }
     this.trapSeen = null;
     for (const e of m.ents) if (e.kind === 'trap' && !e.dead && m.byId.get(e.owner).team !== p.team && dist2d(e, b) < 5.5) {
@@ -295,7 +296,9 @@ export class BotBrain {
     this.carry = mine;
     const here = w.roomAt(b.x, b.z), atGate = gate && here === gate.id;
     const D = (q) => w.pathDist(b, q);
+    if (m.vigil) p.use = false;
     if (T < this.wanderUntil && this.wander) return this.setGoal('roam', this.wander.x, this.wander.z);
+    if (m.vigil) return this.defend(p, D);
     if (m.maze) return this.explore(p, D);
 
     // 1. Puedo escapar
@@ -374,6 +377,57 @@ export class BotBrain {
     }
     if (best < 0) { seen.clear(); return; } // los muros han cambiado y no queda nada nuevo: vuelta a empezar
     const q = this.g.cellToWorld(best % N, (best / N) | 0); this.setGoal('roam', q.x, q.z);
+  }
+  // ---------- La Vigilia ----------
+  /** Levantar a los caídos, no dejarse rodear, comprar, sellar grietas y no separarse del grupo. */
+  defend(p, D) {
+    const m = this.match, w = this.world, b = this.b, W = m.watch, foes = m.mobs.alive().filter((o) => !o.crack);
+    if (p.down > 0) return this.setGoal('hold', b.x, b.z);
+    const near = foes.filter((o) => dist2d(o, b) < 7), close = Math.min(99, ...foes.map((o) => dist2d(o, b)));
+    const go = (kind, q, r) => { if (dist2d(q, b) < r) p.use = true; this.setGoal(kind, q.x, q.z); };
+    const hurt = m.players.filter((o) => o !== p && o.alive && o.down > 0 && !(o.selfUp > 0)).sort((x, y) => D(x) - D(y))[0];
+    if (hurt && (near.length < 4 || dist2d(hurt, b) < 2) && !m.players.some((o) => o !== p && o.bot && o.alive && !(o.down > 0) && D(hurt) > w.pathDist(o, hurt))) return go('raise', hurt, 1.7);
+    if (close < 4 || near.length > 2) return this.dodge(foes);
+    const wish = this.wish(p); // compras, solo con calma
+    if (wish && (m.mobs.resting || foes.length < 3)) {
+      const front = { x: wish.x + (wish.nx || 0) * 1.1, z: wish.z + (wish.nz || 0) * 1.1 };
+      if (dist2d(wish, b) < 1.9) { m.cmd(this.id, { c: 'use' }); this.nextWish = this.T + 1.5; }
+      return this.setGoal('buy', front.x, front.z);
+    }
+    const gap = w.maze.cracks.filter((c) => w.zones.has(c.zone) && W.cracks[c.i] < VIGIL.planks && !m.mobs.list.some((o) => o.on && o.crack === c)).map((c) => ({ c, d: D(c.in) })).sort((x, y) => x.d - y.d)[0];
+    if (gap && gap.d < 16) return go('fix', gap.c.in, 1.2);
+    const boss = m.players.find((o) => !o.bot && o.alive), home = boss || w.maze.graves[0]; // acompaña al humano; sin él, guarda el Umbral
+    if (this.goal?.kind === 'hold' && dist2d(this.goal, home) < 9 && dist2d(this.goal, b) > 1.5 && this.T < (this.holdAt || 0)) return;
+    this.holdAt = this.T + 4; const f = w.field(home.x, home.z), o = [];
+    for (let c = 0; c < f.length; c++) if (f[c] >= 0 && f[c] <= 2) o.push(this.g.cellToWorld(...this.g.cellOf(c)));
+    const q = this.rng.pick(o); this.setGoal('hold', q.x, q.z);
+  }
+  /** Hacia la celda más despejada que se alcance antes que ellos. */
+  dodge(foes) {
+    const w = this.world, b = this.b, f = w.field(b.x, b.z); let best = null, bs = -1e9;
+    for (let c = 0; c < f.length; c++) {
+      if (f[c] < 1 || f[c] > 6) continue;
+      const q = this.g.cellToWorld(...this.g.cellOf(c)), step = w.path(b, q, 1)[0], u = this.unit(step); let s = -f[c] * 0.3;
+      for (const o of foes) { const d = dist2d(o, b); if (d < 14) s -= 9 / (1 + dist2d(o, q)); if (d < 7) s -= Math.max(0, (o.x - b.x) * u.x + (o.z - b.z) * u.z) / d * (8 - d) * 0.6; }
+      if (this.goal?.kind === 'dodge' && dist2d(this.goal, q) < 1) s += 0.8;
+      if (s > bs) { bs = s; best = q; }
+    }
+    if (best) this.setGoal('dodge', best.x, best.z);
+  }
+  /** Lo próximo que compraría. Los sellos y la Llama los decide el humano, si lo hay. */
+  wish(p) {
+    if (this.T < (this.nextWish || 0)) return null;
+    const m = this.match, w = this.world, Z = w.maze, W = m.watch, open = (s) => w.zones.has(s.zone), alone = !m.players.some((o) => !o.bot);
+    const st = (kind, item) => Z.stations.filter((s) => s.kind === kind && open(s) && (!item || s.item === item)).sort((x, y) => w.pathDist(this.b, x) - w.pathDist(this.b, y))[0];
+    for (const k of ['reaper', 'wasp', 'thunder']) { const s = st('wall', k); if (s && p.money >= VIGIL.walls[k] && (!p.primary || (k === 'reaper' && p.primary !== 'keraunos' && p.primary !== 'reaper' && !p.forged.primary))) return s; }
+    if (alone && p.primary) {
+      if (!W.flame && st('flame')) return st('flame');
+      const i = [0, 3, 5, 1, 4, 6, 2, 7].find((k) => !W.doors[k] && Z.doors[k].zones.some((z) => w.zones.has(z)));
+      if (i !== undefined && !W.flame && p.money >= Z.doors[i].price) { const d = Z.doors[i], e = Z.g.edgeInfo(d.e), a = Z.g.cellToWorld(e.x, e.y), c = Z.g.cellToWorld(e.dir ? e.x - 1 : e.x, e.dir ? e.y : e.y - 1), q = w.allowed(a.x, a.z) ? a : c; return { x: d.x + (q.x - d.x) * 0.45, z: d.z + (q.z - d.z) * 0.45 }; }
+    }
+    if (W.flame) for (const k of ['seed', 'lion', 'bronze', 'aegis']) { const s = st('altar', k); if (s && !p.perks.includes(k) && p.money >= PERKS[k].price) return s; }
+    if (W.flame && p.primary && !p.forged.primary && p.weapon === p.primary && p.money >= VIGIL.forge.price) return st('forge') || null;
+    return null;
   }
   /** ¿Pisar ahí ahora duele? Espera a que bajen los pinchos y salta las sierras. */
   hazard(out) {
@@ -473,7 +527,7 @@ export class BotBrain {
     else if (this.gas && g?.kind !== 'extract' && g?.kind !== 'chase') {
       const e = this.match.ents.find((e) => e.kind === 'miasma');
       if (e) { if (!this.gasOut || T > this.gasT) { this.gasT = T + 2; this.gasOut = this.randomCell(4); } dest = this.gasOut; }
-    } else if (fight && p.fx.ghost <= 0 && !(g?.kind === 'extract' || (g?.kind === 'exit' && (this.match.gate >= 0 || p.fx.thread > 0 || g.near)) || (t.e?.type === 'boss' && (p.hp < 60 || !p.primary)) || (g?.kind === 'sigil' && Math.hypot(g.x - b.x, g.z - b.z) < 7) || g?.kind === 'heal' && p.hp < 40)) return this.duel(p, t, d, out);
+    } else if (fight && p.fx.ghost <= 0 && !(this.match.vigil && g?.kind !== 'hold') && !(g?.kind === 'extract' || (g?.kind === 'exit' && (this.match.gate >= 0 || p.fx.thread > 0 || g.near)) || (t.e?.type === 'boss' && (p.hp < 60 || !p.primary)) || (g?.kind === 'sigil' && Math.hypot(g.x - b.x, g.z - b.z) < 7) || g?.kind === 'heal' && p.hp < 40)) return this.duel(p, t, d, out);
     if (this.via) { if (Math.hypot(this.via.x - b.x, this.via.z - b.z) < 1.5) { this.via = null; this.nextPath = 0; } else dest = this.via; }
     if (!dest) return out;
 
@@ -532,7 +586,7 @@ export class BotBrain {
     // Red de seguridad: demasiado tiempo en el mismo sitio sin motivo
     const f = this.farAt;
     if (Math.hypot(b.x - f.x, b.z - f.z) > 2.5) { f.x = b.x; f.z = b.z; f.t = T; }
-    else if (T - f.t > 5.5 && this.goal?.kind !== 'extract') { f.t = T; this.wander = this.randomCell(3); this.wanderUntil = T + 2.5; this.nextGoal = 0; this.fleeUntil = 0; }
+    else if (T - f.t > 5.5 && this.goal?.kind !== 'extract' && !p.use && !(p.down > 0)) { f.t = T; this.wander = this.randomCell(3); this.wanderUntil = T + 2.5; this.nextGoal = 0; this.fleeUntil = 0; }
   }
 
   // ================= puntería y disparo =================
@@ -593,7 +647,7 @@ export class BotBrain {
     if (g.ammo === 0 && g.reloading <= 0) {
       if (t && g.id !== 'pulse' && d < 16 && (g.mags.pulse ?? 12) > 0) g.set('pulse', 0.35); else g.reload();
     } else if (calm) {
-      if (p.primary && g.id !== p.primary) g.set(p.primary, 0.35);
+      if (p.primary && g.id !== p.primary && !(p.down > 0)) g.set(p.primary, 0.35);
       else if (g.ammo < W.mag * 0.6 && !this.shootEnt) g.reload();
     } else if (t && g.id === 'needle' && d < 6 && g.ammo > 0 && g.cd > 0.3 && this.skill > 0) g.set('pulse', 0.35);
 
@@ -673,10 +727,16 @@ export class BotBrain {
       t, near, dn, dt: t ? dist2d(t, this.b) : 99, hurt: T - this.hurtAt < 0.6, g: this.goal,
       dg: this.goal ? this.world.pathDist(this.b, this.goal) : 0,
       foeMarked: m.players.some((o) => o.team !== p.team && o.alive && o.marked),
-      inGate: !m.maze && m.gate >= 0 && this.world.roomAt(this.b.x, this.b.z) === this.world.maze.gates[m.gate].id,
+      inGate: !m.maze && !m.vigil && m.gate >= 0 && this.world.roomAt(this.b.x, this.b.z) === this.world.maze.gates[m.gate].id,
       real: t && !t.e,
     };
     const q = p.cd <= 0 && p.fx.root <= 0, x = p.ult >= CHARS[p.char].ult.cost;
+    if (m.vigil) { // rodeado: la definitiva, si sirve contra ellos
+      const n = m.mobs.alive().filter((o) => dist2d(o, this.b) < 8).length;
+      if (x && n > 3 && ['kite', 'mora', 'nox'].includes(p.char)) this.x();
+      else if (q && p.char === 'mora' && t && dist2d(t, this.b) < 8) this.q(this.yawToT(t)); else if (q && p.char === 'nox' && n > 2) this.q(this.b.yaw); else if (q && p.char === 'kite' && n > 3) this.wantDash = true;
+      return;
+    }
     if (!q && !x) return;
     // Los menos hábiles dejan pasar ocasiones
     if (!this.rng.chance(this.k.wit * 0.6)) return;

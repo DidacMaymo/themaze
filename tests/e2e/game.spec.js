@@ -184,3 +184,76 @@ test('Super Maze con gráficos: esprintar, deslizarse, rebotar en un muro y esca
   await page.getByText('Monstruos', { exact: true }).first().waitFor({ timeout: 10000 });
   expect(errors).toEqual([]);
 });
+
+test('La Vigilia por red: sello, grieta, compra, caída y rescate entre dos navegadores', async ({ browser }) => {
+  const errors = [], pages = [];
+  for (let i = 0; i < 2; i++) { const c = await browser.newContext(); await c.addInitScript(fakeLock); await low(c); const p = await c.newPage(); watch(p, errors); pages.push(p); }
+  const [host, a] = pages;
+  await host.goto('/?norender'); await host.waitForFunction(() => window.__maze);
+  await q(host, () => __maze.api.create('Host', 'vigil')); await host.waitForFunction(() => __maze.session?.L?.code);
+  const code = await q(host, () => __maze.session.L.code);
+  await a.goto('/?norender#sala=' + code); await a.waitForFunction(() => window.__maze); await q(a, (c) => __maze.api.join(c, 'Amigo'), code);
+  await a.waitForFunction(() => __maze.session?.L?.players.length === 2, null, { timeout: 30000 });
+  await q(a, () => { __maze.api.setChar('kite'); __maze.api.setReady(true); }); await q(host, () => __maze.api.setChar('iria'));
+  await host.waitForFunction(() => __maze.session.L.players.every((p) => p.char && (p.ready || p.id === __maze.session.id))); await q(host, () => __maze.api.start());
+  for (const p of pages) await p.waitForFunction(() => __maze.game?.V?.S.vigil, null, { timeout: 30000 });
+  await q(host, () => { const m = __maze.session.match; m.t = 999; m.mobs.next = 1e9; m.players.forEach((p) => { p.money = 5000; }); });
+  await a.waitForFunction(() => __maze.game.V.S.phase === 'live' && __maze.game.V.me.money === 5000);
+  const put = (p, x, z) => q(p, ([x, z]) => { Object.assign(__maze.game.body, { x, z, vx: 0, vz: 0 }); }, [x, z]), use = (p) => q(p, () => { __maze.game.key('KeyF'); });
+
+  // El invitado rompe un sello: se abre para los dos y paga él
+  const d = await q(a, () => { const o = __maze.game.world.maze.doors[2]; return { x: o.x, z: o.z, price: o.price }; });
+  await put(a, d.x, d.z + 1.6); await a.waitForTimeout(400); await use(a);
+  for (const p of pages) await p.waitForFunction(() => __maze.game.world.zones.has('H'));
+  expect(await q(a, () => __maze.game.V.me.money)).toBe(5000 - d.price);
+
+  // Compra en el muro: arma nueva con su reserva
+  const s = await q(a, () => { const o = __maze.game.world.maze.stations.find((k) => k.kind === 'wall' && k.item === 'thunder'); return { x: o.x + o.nx, z: o.z + o.nz }; });
+  await put(a, s.x, s.z); await a.waitForTimeout(400); await use(a);
+  await a.waitForFunction(() => __maze.game.gun.id === 'thunder' && __maze.game.gun.reserve > 0);
+
+  // Los Perdidos arrancan tablas y ambos lo ven
+  await q(host, () => { const m = __maze.session.match; m.watch.plank(1, -3); });
+  await a.waitForFunction(() => __maze.game.V.S.vigil.cracks[1] === 2);
+
+  // El invitado cae y el anfitrión lo levanta manteniendo F
+  await put(a, 0, 12); await put(host, 1, 12); await a.waitForTimeout(400);
+  await q(host, () => { const m = __maze.session.match, p = m.players.find((o) => o.id !== __maze.session.id); p.fx.protect = 0; m.damage(p, 500, null, 'lost'); });
+  await a.waitForFunction(() => __maze.game.V.me.down > 0 && __maze.game.gun.id === 'pulse');
+  await host.keyboard.down('KeyF'); await a.waitForFunction(() => __maze.game.V.me.alive && !(__maze.game.V.me.down > 0), null, { timeout: 15000 }); await host.keyboard.up('KeyF');
+  expect(await q(host, () => __maze.session.match.players.find((o) => o.id === __maze.session.id).stats.raise)).toBe(1);
+
+  // Caen los dos: se acaba y ambos ven hasta qué oleada llegaron
+  await q(host, () => { const m = __maze.session.match; m.mobs.wave = 4; m.players.forEach((p) => { p.fx.protect = 0; m.damage(p, 500, null, 'lost'); }); });
+  for (const p of pages) await expect(p.locator('.end h1')).toHaveText('Oleada IV', { timeout: 20000 });
+  expect(errors).toEqual([]);
+});
+
+test('La Vigilia en solitario con gráficos: teclado y ratón, primera oleada y final', async ({ page }) => {
+  const errors = []; watch(page, errors); await low(page);
+  await page.goto('/'); await page.waitForFunction(() => window.__maze, null, { timeout: 60000 });
+  await page.fill('#f-name', 'Solo'); await page.click('.mode.vigil'); await page.click('text=Crear sala');
+  await page.waitForFunction(() => __maze.session?.L?.code); await q(page, () => { __maze.api.setChar('brann'); }); for (const n of ['Estoy listo', 'Empezar']) await page.getByRole('button', { name: n, exact: true }).click();
+  await page.waitForFunction(() => __maze.game?.V?.S.vigil, null, { timeout: 30000 });
+  await q(page, () => { const m = __maze.session.match; m.t = 999; m.players[0].fx.protect = 1e9; });
+  await page.waitForFunction(() => __maze.game.V.S.wave.n === 1, null, { timeout: 20000 });
+
+  // Repara una grieta manteniendo F: sube la tabla y entran óbolos
+  await q(page, () => { const m = __maze.session.match, c = m.world.maze.cracks[0]; m.watch.cracks[0] = 2; m.mobs.queue.length = 1; window.cash = m.players[0].money; Object.assign(__maze.game.body, { x: c.x + c.nx, z: c.z + c.nz, vx: 0, vz: 0 }); });
+  await expect(page.locator('.use')).toContainText('Repara la grieta'); await page.keyboard.down('KeyF');
+  await page.waitForFunction(() => __maze.game.V.S.vigil.cracks[0] >= 4, null, { timeout: 15000 }); await page.keyboard.up('KeyF');
+  expect(await q(page, () => __maze.session.match.players[0].money > window.cash)).toBe(true);
+
+  // Un Perdido delante: un disparo real a la máscara, que se pinta y paga
+  await q(page, () => { const m = __maze.session.match, H = m.mobs, o = H.list.find((x) => !x.on && !x.hunt); H.queue.length = 0; H.step = (b, dt) => { b.t += dt; }; H.alive().forEach((b) => { b.on = false; }); H.appear(o, { x: 0, z: 9 }, 'lost'); o.st = 0; Object.assign(__maze.game.body, { x: 0, z: 13, yaw: 0, pitch: 0.03, vx: 0, vz: 0 }); });
+  await page.waitForFunction(() => __maze.game.V.S.mobs.some((b) => b.on && b.k === 'lost' && Math.abs(b.z - 9) < 0.1)); await page.waitForTimeout(600);
+  await page.mouse.move(480, 300); for (let i = 0; i < 6 && await q(page, () => !__maze.session.match.players[0].stats.mob); i++) { await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up(); await page.waitForTimeout(280); }
+  expect(await q(page, () => __maze.session.match.players[0].stats.mob)).toBeGreaterThan(0);
+  await page.waitForFunction(() => __maze.game.V.S.wave.in > 0, null, { timeout: 10000 }); // limpia: respiro
+
+  // Primera caída: la semilla te levanta. Segunda: fin
+  const fall = () => q(page, () => { const m = __maze.session.match, p = m.players[0]; p.fx.protect = 0; m.damage(p, 500, null, 'lost'); });
+  await fall(); await expect(page.locator('.downed')).toContainText('semilla'); await page.waitForFunction(() => __maze.game.V.me.alive && !__maze.game.V.me.down && !__maze.game.V.me.perks.includes('seed'), null, { timeout: 15000 });
+  await fall(); await expect(page.locator('.end h1')).toHaveText('Oleada I', { timeout: 20000 });
+  expect(errors).toEqual([]);
+});

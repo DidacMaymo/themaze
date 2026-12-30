@@ -124,6 +124,17 @@ const DEF = {
   },
 };
 
+// Keraunos: el rayo encerrado entre dos cuernos de oro, sobre la caja del Trueno
+DEF.keraunos = {
+  ...DEF.thunder, muzzle: [0, 0.078, -0.6],
+  make(A, G) {
+    DEF.thunder.make(A, G);
+    sides(A, () => horn([[0.0, 0.078, -0.4], [0.05, 0.078, -0.47], [0.052, 0.082, -0.56], [0.012, 0.088, -0.64]], [0.016, 0.018, 0.013, 0.001], 8, 14), M.gold, 0.012);
+    A(ball(0.026, 1, 1, 1.25, 16), M.hot, { p: [0, 0.08, -0.535] }); for (const z of [-0.44, -0.36, -0.28]) A(ring(0.05, 0.005, 26, PI * 2, 6), M.gold, { p: [0, 0.078, z] });
+    A(prof([[-0.44, 0.128], [-0.3, 0.142], [-0.33, 0.13], [-0.16, 0.136], [-0.29, 0.12], [-0.26, 0.128]], 0.008, 0.002), M.hot);
+  },
+};
+
 const RC = V(-0.034, -0.088, 0), LC = V(0.034, -0.088, 0);
 const cache = new Map();
 /** {geo, body, mag, muzzle, sight:{y,z}, grip, gripQ, fore, foreQ, mag…}; grip/fore son posiciones de MUÑECA. */

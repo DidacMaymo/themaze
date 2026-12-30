@@ -7,7 +7,7 @@ import { dist2d } from '../../src/core/world.js';
 import { ST } from '../../src/core/mobs.js';
 import { resolveShot } from '../../src/core/gun.js';
 import { shotTargets, objective, hasThread } from '../../src/core/view.js';
-import { MAZE, MOBS, WAVES, NADE, WEAPONS, CHAR_IDS, MOVE } from '../../src/core/config.js';
+import { MAZE, MOBS, VILLAINS, WAVES, NADE, WEAPONS, CHAR_IDS, MOVE } from '../../src/core/config.js';
 
 const DT = 1 / 30;
 const mk = (o = {}, chars = ['kite', 'brann', 'iria', 'nox']) => new Match({ seed: 7, game: 'maze', players: chars.map((char, i) => ({ id: 'p' + i, name: 'P' + i, char })), ...o, rules: { firstBuyTime: 0.01, ...o.rules } });
@@ -140,7 +140,7 @@ describe('criaturas', () => {
     const m = live(), W = m.mobs, got = []; m.world.maze.hazards.length = 0; const spots = m.world.maze.lairs; let seen = new Set();
     for (let t = 0; t < 200; t += DT) { m.players.forEach((p, i) => Object.assign(p, { x: spots[i].x, z: spots[i].z, hp: 100, alive: true })); m.update(DT); got.push(...ev(m, 'wave')); for (const o of W.list) if (o.on) { seen.add(o.type); if (o.hunt) seen.add('hunter'); if (t % 3 < DT) W.hurt(o, o.home && !o.hunt ? 0 : 9999, null); } }
     expect(got.length).toBeGreaterThanOrEqual(6); expect(got[2].size).toBeGreaterThan(got[0].size); expect(new Set(got.slice(0, 5).map((e) => e.fresh)).size).toBe(5); expect(got[WAVES.hunter - 1].hunter).toBe(true);
-    for (const k of [...Object.keys(MOBS), 'hunter']) expect(seen).toContain(k);
+    for (const k of [...VILLAINS, 'hunter']) expect(seen).toContain(k);
     expect(W.tough('goblin').hp).toBeGreaterThan(MOBS.goblin.hp);
   });
   it('nunca entran en el Claro ni acaban dentro de un muro', () => {

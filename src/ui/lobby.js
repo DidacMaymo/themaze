@@ -9,10 +9,10 @@ const COLOR_NAMES = DUO_NAMES.map((n) => n.replace('Equipo ', ''));
 
 /** Por qué no se puede empezar, o '' si se puede. */
 export function startBlock(L) {
-  const P = L.players;
+  const P = L.players, coop = L.game === 'vigil';
   if (L.connecting) return 'Conectando…';
-  if (P.length < 2) return 'Falta al menos un rival: invita a alguien o añade un bot.';
-  if (L.mode === 'teams') {
+  if (P.length < 2 && !coop) return 'Falta al menos un rival: invita a alguien o añade un bot.';
+  if (L.mode === 'teams' && !coop) {
     const n = [0, 1].map((t) => P.filter((p) => p.team === t).length);
     if (!n[0] || !n[1]) return 'Cada equipo necesita al menos un jugador.';
     if (n[0] > 2 || n[1] > 2) return 'Máximo dos jugadores por equipo.';
@@ -103,7 +103,7 @@ export function createLobby(ctx) {
     h('footer', { class: 'lob-foot' }, h('div', { class: 'tiles', role: 'group', 'aria-label': 'Personajes' }, tiles.map((t) => t.el)), h('div', { class: 'go' }, why, h('div', { class: 'go-btns' }, ready, start))));
 
   function draw() {
-    const host = isHost(), teams = L.mode === 'teams', mine = me();
+    const host = isHost(), coop = L.game === 'vigil', teams = L.mode === 'teams' && !coop, mine = me();
     setText(codeLbl, L.code || L.connecting ? 'Sala' : 'Práctica sin conexión'); setText(codeEl, L.code || (L.connecting ? '…' : '')); show(copy, L.code);
     seats.forEach((s, i) => {
       const p = L.players[i];
@@ -117,7 +117,7 @@ export function createLobby(ctx) {
       }
       setHtml(s.emblem, icon(p.char || (p.bot ? 'bot' : 'user')));
       setText(s.name, p.name);
-      const place = teams || L.game === 'maze' ? '' : CORNER_NAMES[i];
+      const place = teams || L.game !== 'classic' ? '' : CORNER_NAMES[i];
       setText(s.sub, [p.char ? CHARS[p.char].name : p.bot ? '' : 'Eligiendo…', p.bot ? 'Bot ' + (SKILLS[p.skill] ?? SKILLS[1]).toLowerCase() : p.id === L.hostId ? 'Anfitrión' : place].filter(Boolean).join(' · '));
       const ok = p.bot || p.ready;
       show(s.state, true); setHtml(s.state, ok ? icon('check') : ''); setAttr(s.state, 'title', ok ? 'Listo' : 'Aún no está listo'); setClass(s.state, 'ok', ok);
@@ -126,7 +126,7 @@ export function createLobby(ctx) {
     });
     game.seg.draw(); mode.seg.draw(); wins.seg.draw(); skill.seg.draw();
     for (const r of [game, mode, wins]) { show(r.seg.el, host); show(r.val, !host); }
-    show(skill.el, host);
+    show(skill.el, host); show(mode.el, !coop); show(wins.el, !coop);
     setText(game.val, GAMES[L.game].name); setText(gameDesc, GAMES[L.game].desc);
     setText(mode.val, teams ? 'Equipos' : 'Todos contra todos'); setText(wins.val, String(L.wins));
     for (const t of tiles) {
@@ -137,7 +137,7 @@ export function createLobby(ctx) {
     const block = startBlock(L);
     setText(ready, mine?.ready ? 'No estoy listo' : 'Estoy listo'); setAttr(ready, 'disabled', !mine?.char); setClass(ready, 'primary', !!mine?.char && !mine.ready);
     show(start, host); setAttr(start, 'aria-disabled', block ? 'true' : false); setClass(start, 'primary', !block);
-    setText(why, !mine?.char ? 'Elige un personaje. No se pueden repetir.' : block || (host ? 'Todo listo.' : 'Esperando a que el anfitrión empiece.'));
+    setText(why, !mine?.char ? 'Elige un personaje. No se pueden repetir.' : block || (host ? (coop && L.players.length === 1 ? 'Puedes empezar en solitario o sumar aliados.' : 'Todo listo.') : 'Esperando a que el anfitrión empiece.'));
   }
   return {
     el, stage,

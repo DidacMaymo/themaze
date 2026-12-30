@@ -26,7 +26,7 @@ export class Session {
   host(name, { offline = false, game = 'classic' } = {}) {
     this.isHost = true; this.offline = offline;
     this.peers = new Map(); // peerId -> cid
-    this.L = { code: offline ? null : newCode(), hostId: this.id, game, mode: 'ffa', wins: game === 'maze' ? MAZE.wins : 3, playing: false, players: [this.seat(this.id, clean(name))] };
+    this.L = { code: offline ? null : newCode(), hostId: this.id, game, mode: 'ffa', wins: game === 'maze' ? MAZE.wins : game === 'vigil' ? 1 : 3, playing: false, players: [this.seat(this.id, clean(name))] };
     if (!offline) {
       this.net = openRoom(this.L.code, {
         hi: (m, peer) => this.onHi(m, peer),
@@ -115,7 +115,7 @@ export class Session {
       case 'ready': p.ready = !!m.v && !!p.char; break;
       case 'team': if ((host || q === p) && q && (m.v === 0 || m.v === 1)) q.team = m.v; break;
       case 'mode': if (host && ['ffa', 'teams'].includes(m.v)) L.mode = m.v; break;
-      case 'game': if (host && Object.hasOwn(GAMES, m.v) && m.v !== L.game) { L.game = m.v; L.wins = m.v === 'maze' ? MAZE.wins : 3; } break; // cada juego tiene su duración natural
+      case 'game': if (host && Object.hasOwn(GAMES, m.v) && m.v !== L.game) { L.game = m.v; L.wins = m.v === 'maze' ? MAZE.wins : m.v === 'vigil' ? 1 : 3; } break; // cada juego tiene su duración natural
       case 'wins': if (host) L.wins = Math.max(1, Math.min(5, m.v | 0)); break;
       case 'bot': if (host && L.players.length < MAX_PLAYERS) {
         const n = BOT_NAMES.filter((b) => !L.players.some((o) => o.name === b));
@@ -130,10 +130,10 @@ export class Session {
     this.pushLobby();
   }
   startProblem() {
-    const P = this.L.players;
-    if (P.length < 2) return 'Hacen falta al menos 2 jugadores (o añade bots).';
+    const P = this.L.players, coop = this.L.game === 'vigil'; // La Vigilia se puede jugar en solitario
+    if (P.length < 2 && !coop) return 'Hacen falta al menos 2 jugadores (o añade bots).';
     if (P.some((p) => !p.bot && (!p.char || (!p.ready && p.id !== this.L.hostId)))) return 'Falta gente por elegir personaje o estar lista.';
-    if (this.L.mode === 'teams' && (![0, 1].every((t) => P.some((p) => p.team === t)) || [0, 1].some((t) => P.filter((p) => p.team === t).length > 2))) return 'Cada equipo necesita 1 o 2 jugadores.';
+    if (!coop && this.L.mode === 'teams' && (![0, 1].every((t) => P.some((p) => p.team === t)) || [0, 1].some((t) => P.filter((p) => p.team === t).length > 2))) return 'Cada equipo necesita 1 o 2 jugadores.';
     return null;
   }
 

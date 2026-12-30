@@ -1,8 +1,10 @@
 // Reglas de la partida. SOLO corre en el host (o en simulaciones). Entra: estados + comandos. Sale: snapshot + eventos.
-import { RULES, WEAPONS, ITEMS, CHARS, MELEE, NADE, MOVE, CELL, MAZE } from './config.js';
+import { RULES, WEAPONS, ITEMS, CHARS, MELEE, NADE, MOVE, CELL, MAZE, VIGIL, PERKS, MOBS } from './config.js';
 import { DIRS } from './maze.js';
 import { makeMaze, hazardAt, hazardHits } from './supermaze.js';
 import { Mobs } from './mobs.js';
+import { Horde } from './horde.js';
+import { Watch } from './watch.js';
 import { World, dirFrom, dist2d, yawTo } from './world.js';
 import { falloff } from './gun.js';
 import { makeRng } from './rng.js';
@@ -12,17 +14,17 @@ const FX = ['invis', 'ghost', 'over', 'root', 'protect', 'omni', 'blind', 'threa
 export const inMiasma = (world, e, p) => dist2d(e, p) < e.r && world.pathDist(p, e) <= e.r + CELL;
 
 export class Match {
-  /** game: 'classic' (sigilos) o 'maze' (Super Maze). mode: 'ffa' o 'teams', vale para los dos. */
+  /** game: 'classic' (sigilos) 'maze' (Super Maze) o 'vigil' (La Vigilia, siempre cooperativo). mode: 'ffa' o 'teams'. */
   constructor({ seed = 1, mode = 'ffa', game = 'classic', players, rules = {}, wins }) {
-    this.game = game; this.maze = game === 'maze';
-    this.R = { ...RULES, ...(this.maze ? MAZE.rules : {}), ...rules };
+    this.game = game; this.maze = game === 'maze'; this.vigil = game === 'vigil'; if (this.vigil) mode = 'ffa';
+    this.R = { ...RULES, ...(this.maze ? MAZE.rules : this.vigil ? VIGIL.rules : {}), ...rules };
     if (wins) this.R.winsToMatch = wins;
     this.seed = seed; this.mode = mode;
     this.rng = makeRng(seed ^ 0x5bd1e995);
     this.events = []; this.now = 0; this.eid = 1; this.round = 0;
     this.players = players.map((p, i) => ({
       id: p.id, name: p.name, char: p.char, bot: !!p.bot, skill: p.skill ?? 1, corner: i,
-      team: mode === 'teams' ? (p.team ?? (i < 2 ? 0 : 1)) : i,
+      team: this.vigil ? 0 : mode === 'teams' ? (p.team ?? (i < 2 ? 0 : 1)) : i,
       x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ads: false, walk: false, low: false, slide: false, reloading: false,
       hp: 100, armor: 0, alive: true, respawnIn: 0, primary: null, weapon: 'pulse',
       money: this.R.startMoney, items: { medkit: 0, nade: 0, map: false, compass: false },
@@ -53,7 +55,7 @@ export class Match {
     this.world.locked = true;
     this.shift = 0; this.shiftIn = this.R.shiftEvery; this.warned = false;
     this.need = this.needBase(); this.gate = -1; this.collapse = 0;
-    this.ents = []; this.mobs = this.maze ? new Mobs(this) : null;
+    this.ents = []; this.watch = this.vigil ? new Watch(this) : null; this.mobs = this.maze ? new Mobs(this) : this.vigil ? new Horde(this) : null;
     this.sigils = this.world.maze.sigilHomes.map((h, i) => ({ id: i, x: h.x, z: h.z, home: true, by: null, lock: 0 }));
     this.pickups = this.world.maze.pickups.map((p, i) => ({ id: i, x: p.x, z: p.z, in: 0 }));
     for (const p of this.players) {
@@ -114,7 +116,7 @@ export class Match {
     this.updateShift(dt);
     for (const p of this.players) this.updatePlayer(p, dt);
     this.updateEnts(dt);
-    if (this.maze) { this.updateHazards(); this.mobs.update(dt); this.updateExit(dt); } else this.updateObjectives(dt);
+    if (this.maze) { this.updateHazards(); this.mobs.update(dt); this.updateExit(dt); } else if (this.vigil) { this.watch.update(dt); if (this.phase === 'live') this.mobs.update(dt); } else this.updateObjectives(dt);
   }
 
   updateShift(dt) {
@@ -150,6 +152,7 @@ export class Match {
     for (const k of FX) if (p.fx[k] > 0) p.fx[k] = Math.max(0, p.fx[k] - dt);
     for (let i = 0; i < 4; i++) if (p.rev[i] > 0) p.rev[i] = Math.max(0, p.rev[i] - dt);
     if (!p.alive) {
+      if (this.vigil) return; // se vuelve al acabar la oleada
       p.respawnIn -= dt;
       if (p.respawnIn <= 0) this.spawn(p, this.respawnCorner(p));
       return;
@@ -221,21 +224,22 @@ export class Match {
 
   /** `src`: criatura o trampa que hiere, para que el HUD señale de dónde viene. */
   damage(p, amt, by, w, head = false, src = null) {
-    if (!p.alive || this.phase !== 'live' || p.fx.protect > 0) return 0;
+    if (!p.alive || this.phase !== 'live' || p.fx.protect > 0 || p.down > 0) return 0;
     if (this.maze && (this.world.isSafe(p.x, p.z) || (by && this.world.isSafe(by.x, by.z)))) return 0; // ni herir ni ser herido en el Claro
     if (by && by !== p && !this.enemies(by, p)) return 0;
+    if (this.vigil) { p.hurtAt = this.now; if (p.perks.includes('lion')) amt *= PERKS.lion.mul; if (by === p) amt *= 0.4; }
     const abs = Math.min(p.armor, amt * 0.6);
     p.armor -= abs; p.hp -= amt - abs; p.heal = 0;
     // La Miasma daña en cada tick: su penalización es proporcional al daño, no la de un disparo completo
     if (p.extract > 0) p.extract = Math.max(0, p.extract - this.R.extractHitPenalty * (w === 'miasma' ? amt / 25 : 1) / this.R.extractTime);
     if (by && by !== p) { by.stats.dmg += amt; this.addUlt(by, amt * this.R.ultDamage); }
     if (w !== 'miasma') this.emit('hit', { id: p.id, by: by?.id, dmg: Math.round(amt), head, w, ...(src && { sx: r2(src.x), sz: r2(src.z) }) });
-    if (p.hp <= 0.01) this.kill(p, by, w, head);
+    if (p.hp <= 0.01) { if (this.vigil) this.watch.fall(p, w); else this.kill(p, by, w, head); }
     return amt;
   }
   kill(p, by, w, head) {
     p.hp = 0; p.alive = false; p.respawnIn = this.R.respawn; p.extract = 0; p.marked = false; p.contested = false;
-    p.stats.d++;
+    if (!this.vigil) p.stats.d++; // allí se cuentan las caídas
     const drop = this.sigils.filter((s) => s.by === p.id);
     drop.forEach((s, i) => {
       const a = (i / drop.length) * Math.PI * 2, q = { x: p.x + (drop.length > 1 ? Math.cos(a) * 1.1 : 0), y: 0, z: p.z + (drop.length > 1 ? Math.sin(a) * 1.1 : 0) };
@@ -262,7 +266,8 @@ export class Match {
     for (const k of ['x', 'y', 'z', 'yaw', 'pitch', 'vx', 'vz']) if (Number.isFinite(s[k])) p[k] = s[k];
     const H = this.world.half; p.x = Math.max(-H, Math.min(H, p.x)); p.z = Math.max(-H, Math.min(H, p.z));
     p.ads = !!s.ads; p.walk = !!s.walk; p.low = !!s.low; p.slide = !!s.slide; p.reloading = !!s.reloading;
-    if (s.weapon === 'pulse' || s.weapon === p.primary) p.weapon = s.weapon;
+    p.use = !!s.use;
+    if (s.weapon === 'pulse' || (s.weapon === p.primary && !(p.down > 0))) p.weapon = s.weapon;
   }
 
   cmd(id, c) {
@@ -270,7 +275,9 @@ export class Match {
     if (!p || !c) return;
     if (c.c === 'buy') return this.buy(p, c.item);
     if (!p.alive || this.phase !== 'live') return;
+    if (p.down > 0 && c.c !== 'fire') return; // desde el suelo solo se dispara
     switch (c.c) {
+      case 'use': return this.watch?.use(p);
       case 'fire': return this.fire(p, c);
       case 'melee': return this.melee(p, c);
       case 'q': return this.useQ(p, c);
@@ -282,6 +289,7 @@ export class Match {
   }
 
   canBuy(p) {
+    if (this.vigil) return false; // aquí se compra en los muros
     if (this.phase === 'buy') return true;
     return this.phase === 'live' && (!p.alive || this.world.isShop(p.x, p.z));
   }
@@ -308,7 +316,7 @@ export class Match {
 
   fire(p, c) {
     const w = WEAPONS[c.w];
-    if (!w || (c.w !== 'pulse' && c.w !== p.primary) || p.fx.ghost > 0) return;
+    if (!w || (c.w !== 'pulse' && (c.w !== p.primary || p.down > 0)) || p.fx.ghost > 0) return;
     const rate = p.fx.over > 0 ? CHARS.kite.ult.rate : 1;
     p.shotBank = Math.min(3, (p.shotBank ?? 3) + (this.now - p.lastShot) * (w.rpm / 60) * rate * 1.1); // tolera jitter de red
     p.lastShot = this.now;
@@ -317,7 +325,7 @@ export class Match {
     this.breakStealth(p);
     p.weapon = c.w;
     this.emit('fire', { id: p.id, w: c.w, o: c.o, ends: c.ends });
-    let left = w.pellets;
+    let left = w.pellets; const forged = p.forged?.[c.w === 'pulse' ? 'pulse' : 'primary'] ? VIGIL.forge.mul : 1;
     for (const h of c.hits || []) {
       const n = Math.min(left, h.n | 0); left -= n;
       if (n <= 0) continue;
@@ -326,9 +334,20 @@ export class Match {
       if (!tgt) continue;
       const dist = dist2d(p, tgt);
       if (Math.abs(dist - h.dist) > 7) continue;
-      const dmg = w.dmg * n * falloff(w, dist) * (h.head && q ? w.head : 1);
-      if (q) this.damage(q, dmg, p, c.w, !!h.head); else if (mob) this.mobs.hurt(mob, dmg, p, c.w); else this.hitEnt(e, dmg, p);
+      const dmg = w.dmg * n * falloff(w, dist) * (h.head && (q || MOBS[mob?.type]?.head) ? w.head : 1) * forged;
+      if (q) this.damage(q, dmg, p, c.w, !!h.head); else if (mob) { this.mobs.hurt(mob, dmg, p, c.w, !!h.head && !!MOBS[mob.type].head); if (w.chain) this.chain(mob, dmg, p, w.chain); } else this.hitEnt(e, dmg, p);
     }
+  }
+
+  /** Keraunos: el rayo salta al más cercano que vea, perdiendo fuerza. */
+  chain(from, dmg, by, K) {
+    const seen = new Set([from.id]), pts = [[r2(from.x), r2(from.z)]]; let at = { x: from.x, z: from.z };
+    for (let i = 0; i < K.n; i++) {
+      const o = this.mobs.alive().filter((q) => !seen.has(q.id) && dist2d(q, at) < K.range && this.world.los({ x: at.x, y: 1, z: at.z }, { x: q.x, y: 1, z: q.z })).sort((a, b) => dist2d(a, at) - dist2d(b, at))[0];
+      if (!o) break;
+      seen.add(o.id); pts.push([r2(o.x), r2(o.z)]); at = { x: o.x, z: o.z }; dmg *= K.mul; this.mobs.hurt(o, dmg, by, 'keraunos');
+    }
+    if (pts.length > 1) this.emit('chain', { pts });
   }
 
   melee(p) {
@@ -340,7 +359,7 @@ export class Match {
     const q = this.players.filter((o) => o.alive && this.enemies(o, p) && reach(o)).sort((a, b) => dist2d(a, p) - dist2d(b, p))[0];
     if (q) return this.damage(q, MELEE.dmg, p, 'melee');
     const mob = this.mobs?.alive().filter((o) => reach({ x: o.x - d.x * (o.r - 0.4), z: o.z - d.z * (o.r - 0.4) })).sort((a, b) => dist2d(a, p) - dist2d(b, p))[0];
-    if (mob) return this.mobs.hurt(mob, MELEE.dmg, p, 'melee');
+    if (mob) return this.mobs.hurt(mob, MELEE.dmg * (this.vigil ? 1.2 : 1), p, 'melee');
     const e = this.ents.find((o) => (o.kind === 'decoy' || o.kind === 'trap') && o.owner !== p.id && reach(o))
       || this.ents.find((o) => o.kind === 'wall' && dist2d(o, p) < 3.2);
     if (e) this.hitEnt(e, MELEE.dmg, p);
@@ -493,9 +512,11 @@ export class Match {
         money: p.money, items: { ...p.items }, ult: Math.floor(p.ult), cd: r2(p.cd), fx: Object.fromEntries(FX.map((k) => [k, r2(p.fx[k])])), rev: p.rev.map(r2),
         sigils: this.carried(p), marked: !!p.marked, extract: r2(p.extract), contested: p.contested, heal: r2(p.heal), wins: p.wins,
         stats: { ...p.stats, dmg: Math.round(p.stats.dmg) },
+        ...(this.vigil && { perks: [...p.perks], forged: { ...p.forged }, down: r2(p.down), raise: r2(p.raise), selfUp: p.selfUp > 0 }),
       })),
       sigils: this.sigils.map((s) => ({ id: s.id, x: r2(s.x), z: r2(s.z), home: s.home, by: s.by })),
       mobs: this.mobs ? this.mobs.snap() : [], wave: this.mobs ? this.mobs.info() : null,
+      ...(this.vigil && { vigil: this.watch.state() }),
       pickups: this.pickups.map((k) => ({ id: k.id, x: k.x, z: k.z, up: k.in <= 0 })),
       ents: this.ents.map(({ goal, dir, vx, vy, vz, arm, dead, ...e }) => ({ ...e, x: r2(e.x), y: r2(e.y || 0), z: r2(e.z), ttl: r2(e.ttl), ...(e.yaw !== undefined ? { yaw: r2(e.yaw) } : {}) })),
     };

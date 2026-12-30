@@ -1,7 +1,7 @@
 // Escenario: laberinto, luz, cielo, sigilos y puertas. Todo fusionado o instanciado (unas 30 draw calls).
 // La luz de braseros se hornea en un mapa de planta con oclusión real (uno por estado del laberinto): cuesta cero luces dinámicas.
 import * as THREE from 'three';
-import { CELL, WALL_H, TEAM_COLORS, RULES } from '../core/config.js';
+import { CELL, WALL_H, TEAM_COLORS, RULES, PERKS } from '../core/config.js';
 import { WALL, SHIFT_A, DIRS, isClosed } from '../core/maze.js';
 import { playerColor } from '../core/view.js';
 import { makeTextures, NOISE } from './textures.js';
@@ -376,7 +376,7 @@ export class Environment {
 
   // ---------- Ronda ----------
   setWorld(world) {
-    this._clearMaze(); this.world = world; const maze = world.maze, big = maze.game === 'maze', { N, EDGE_COUNT, edgeId, edgeInfo, edgeWorld, edgeBetween, cellToWorld, idx, inGrid } = world.g, U = this.U, R = this.mazeRoot = new THREE.Group(); this.root.add(R);
+    this._clearMaze(); this.world = world; const maze = world.maze, big = maze.game === 'maze', vigil = maze.game === 'vigil', { N, EDGE_COUNT, edgeId, edgeInfo, edgeWorld, edgeBetween, cellToWorld, idx, inGrid } = world.g, U = this.U, R = this.mazeRoot = new THREE.Group(); this.root.add(R);
     const wall = new Geo(), bone = new Geo(), shift = new Geo(), slot = new Geo(), curtain = new Geo(), barrier = new Geo(), metal = new Geo(), disc = new Geo(), portal = new Geo(), banner = new Geo();
     this._lightmap(big ? 640 : 512, big ? 150 : 88); this._shadow(big);
     const lights = this.lights = [], blood = col('#ff4a24'); // {x,z,y,s,c,i,r}
@@ -394,6 +394,8 @@ export class Environment {
         curtain.quad(P(-h, 0), P(h, 0), P(h, 0, 4.4), P(-h, 0, 4.4), [0, 0, 1], [0, 0], [1, 0], [1, 1], [0, 1]);
       }
     }
+    // La Vigilia: alrededor de cada grieta, muro de verdad; el marco y las tablas son de render/vigil.js
+    if (vigil) for (const c of maze.cracks) { const { dir, x, y } = edgeInfo(c.e), a = y * (N + 1) + x, ax = c.axis === 'x'; nodeKind[a] |= 1; nodeKind[dir === 0 ? a + 1 : a + N + 1] |= 1; for (const s of [-1, 1]) wall.wall(c.x + (ax ? s * 1.82 : 0), c.z + (ax ? 0 : s * 1.82), c.axis, 1.1, WALL_PROF); }
     for (let y = 0; y <= N; y++) for (let x = 0; x <= N; x++) { const k = nodeKind[y * (N + 1) + x]; if (k) (k & 2 ? bone : wall).column((x - N / 2) * CELL, (y - N / 2) * CELL, NODE, NODE, NODE_PROF, .22, k & 2 ? .25 : 1 / WALL_H, k & 2 ? .25 : .1); }
     // Pilares, coberturas y fuego en lo alto
     const quad = (x, z) => corner[z < 0 ? (x < 0 ? 0 : 1) : x < 0 ? 3 : 2];
@@ -407,13 +409,20 @@ export class Environment {
       const c = cellToWorld(x, y); if (placed.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < min)) return;
       const opt = DIRS.filter(([dx, dy]) => { const nx = x + dx, ny = y + dy; const e = inGrid(nx, ny) ? edgeBetween(x, y, nx, ny) : dx ? edgeId(1, dx > 0 ? x + 1 : x, y) : edgeId(0, x, dy > 0 ? y + 1 : y); return !inGrid(nx, ny) || E[e] === WALL; });
       if (!opt.length) return; const [dx, dy] = opt[(x * 7 + y * 3) % opt.length], o = { x: c.x + dx * 1.86, z: c.z + dy * 1.86, nx: -dx, nz: -dy };
-      for (let r = 0; r < (big ? 1 : 4); r++) { const q = rotW(o, r); placed.push(q); sconce(metal, q); lights.push({ ...q, y: 2.42, s: .62, c: Math.min(Math.abs(q.x), Math.abs(q.z)) < 2.6 ? gold : quad(q.x, q.z), i: 2.3, r: 10, orb: r }); }
+      for (let r = 0; r < (big || vigil ? 1 : 4); r++) { const q = rotW(o, r); placed.push(q); sconce(metal, q); lights.push({ ...q, y: 2.42, s: .62, c: Math.min(Math.abs(q.x), Math.abs(q.z)) < 2.6 ? gold : quad(q.x, q.z), i: 2.3, r: 10, orb: r }); }
     };
     const C = (N - 1) / 2;
     // El Super Maze no es simétrico y está más oscuro: menos fuegos, cada uno donde caiga
     if (big) for (const min of [13, 10.5]) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const a = (x * 11 + y * 5) % N, b = (y * 7 + 3) % N; if (!maze.room[idx(a, b)]) tryCell(a, b, min); }
-    if (!big) for (const y of [2, 4]) if (!maze.room[idx(C, y)]) tryCell(C, y, 5);
-    if (!big) for (const min of [9.5, 7.6]) for (let y = 0; y < N; y++) for (let x = 0; x <= C; x++) if (!maze.room[idx(x, y)] && (x < C || y < C)) tryCell(x, y, min);
+    if (vigil) {
+      const busy = new Set([...maze.stations, ...maze.plinths, ...maze.cracks.map((c) => c.in)].map((s) => idx(...world.g.worldToCell(s.x, s.z)))); // ahí el muro ya cuenta algo
+      for (const min of [9.8, 7.4]) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const a = (x * 5 + y * 3) % N, b = (y * 7 + 2) % N; if (maze.room[idx(a, b)] !== '.' && !busy.has(idx(a, b))) tryCell(a, b, min); }
+      for (const c of maze.cracks) lights.push({ x: c.out.x - c.nx, z: c.out.z - c.nz, y: 2, s: 0, c: blood, i: 2.4, r: 7 }); // los Perdidos llegan a contraluz
+      for (const s of maze.stations) if (s.kind !== 'flame') lights.push({ x: s.x + s.nx * 0.6, z: s.z + s.nz * 0.6, y: 2, s: 0, c: s.kind === 'altar' ? col(PERKS[s.item].color) : gold, i: 1.5, r: 5 });
+      { const f = maze.stations.find((s) => s.kind === 'flame'); lights.push({ x: f.x + f.nx, z: f.z + f.nz, y: 2, s: 0, c: gold, i: 2.6, r: 10 }); }
+    }
+    if (!big && !vigil) for (const y of [2, 4]) if (!maze.room[idx(C, y)]) tryCell(C, y, 5);
+    if (!big && !vigil) for (const min of [9.5, 7.6]) for (let y = 0; y < N; y++) for (let x = 0; x <= C; x++) if (!maze.room[idx(x, y)] && (x < C || y < C)) tryCell(x, y, min);
     // Bóvedas: mosaico, estandartes y pebeteros
     const D = (x, z, r) => { const s = r; disc.quad([x - s, .02, z + s], [x + s, .02, z + s], [x + s, .02, z - s], [x - s, .02, z - s], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]); };
     maze.vaults.forEach((v, i) => {
@@ -422,7 +431,8 @@ export class Environment {
       const bx = v.x + sx * 3.9, bz = v.z + sz * 3.9; tripod(metal, bx, bz); lights.push({ x: bx, z: bz, y: 1.75, s: 1.05, c: corner[i], i: 3.6, r: 13 });
     });
     maze.shrines.forEach((s) => { D(s.x, s.z, 5.2); lights.push({ x: s.x, z: s.z, y: 2, s: 0, c: gold, i: 1.9, r: 9 }); });
-    D(0, 0, 9.4); lights.push({ x: 0, z: 0, y: 3, s: 0, c: gold, i: 3.6, r: 14 });
+    const H0 = maze.heart || { x: 0, z: 0 }; this.haloA.position.z = this.haloB.position.z = H0.z; this.haloA.position.x = this.haloB.position.x = H0.x;
+    D(H0.x, H0.z, vigil ? 8.2 : 9.4); lights.push({ x: H0.x, z: H0.z, y: 3, s: 0, c: gold, i: 3.6, r: 14 });
     for (const l of maze.lairs || []) { D(l.x, l.z, 5.6); for (const s of [-1, 1]) { const x = l.x + s * 6, z = l.z + (l.i % 2 ? s : -s) * 6; tripod(metal, x, z); lights.push({ x, z, y: 1.75, s: 1.1, c: blood, i: 3.4, r: 13 }); } }
     // Puertas monumentales
     maze.gates.forEach((g, i) => {
@@ -457,7 +467,7 @@ export class Environment {
 
   /** Mapa de luz de planta: por cada foco, visibilidad contra las aristas con 5 muestras (penumbra). Aprovecha la simetría de 90°. */
   _bake(world) {
-    const E = world.maze.edges, { N, EDGE_COUNT, edgeId } = world.g, { LM, SPAN } = this, TEX = SPAN / LM, off = (N * CELL) / 2, sym = world.maze.game !== 'maze', L4 = sym ? 4 : 1, LH = sym ? LM / 2 : LM;
+    const E = world.maze.edges, { N, EDGE_COUNT, edgeId } = world.g, { LM, SPAN } = this, TEX = SPAN / LM, off = (N * CELL) / 2, sym = world.maze.game === 'classic', L4 = sym ? 4 : 1, LH = sym ? LM / 2 : LM;
     for (let st = 0; st < 2; st++) {
       const closed = new Uint8Array(EDGE_COUNT); for (let e = 0; e < EDGE_COUNT; e++) closed[e] = isClosed(E[e], st) ? 1 : 0;
       const blocked = (ax, az, bx, bz) => {

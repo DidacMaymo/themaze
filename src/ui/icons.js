@@ -43,6 +43,15 @@ const RAW = {
   eye: L('M2 16l8-8h12l8 8-8 8H10z', 2.500) + F('M12.500 12.500h7v7h-7z'),
   ghost: L('M7 2v8M7 14v5M7 23v7M25 2v8M25 14v5M25 23v7', 3) + F('M13 6h6v6h-6zM11 14h10v11H11z'),
   bolt: F('M19 1L5 18h9l-3 13 16-18h-9z'),
+  // La Vigilia
+  lost: F('M16 2C9 2 5 7 5 14c0 7 5 12 9 16l2-6 2 6c4-4 9-9 9-16 0-7-4-12-11-12zM9 13l6 2-1 4-5-2zM23 13l-6 2 1 4 5-2zM17 2l-3 5 3 3-2 4 1-4-3-3z'),
+  bleed: F('M16 2C8.500 2 4 7 4 14c0 4 1.500 7 4 9v6h4v-3h2v3h4v-3h2v3h4v-6c2.500-2 4-5 4-9 0-7-4.500-12-12-12zM8.500 13h5.500v5H8.500zM18 13h5.500v5H18z'),
+  seed: F('M16 2l3 5a11 11 0 1 1-6 0zM12 14v4h3v-4zM17 14v4h3v-4zM14 20v4h4v-4z'),
+  reload: L('M26 16a10 10 0 1 1-4-8') + F('M20 1l8 7-9 4z'),
+  ammo: F('M5 12l3-7 3 7v13H5zM13 12l3-7 3 7v13h-6zM21 12l3-7 3 7v13h-6zM5 27h22v3H5z'),
+  wall: F('M2 5h13v6H2zM17 5h13v6H17zM2 13h6v6H2zM10 13h12v6H10zM24 13h6v6h-6zM2 21h13v6H2zM17 21h13v6H17z'),
+  flame: F('M17 1c2 7 9 10 9 18a10 10 0 0 1-20 0c0-5 3-7 5-11 1 2 2 3 2 5 3-3 4-7 4-12zM16 18c-2 2-4 4-4 6a4 4 0 0 0 8 0c0-2-2-4-4-6z'),
+  urn: F('M9 2h14v4h-2v3c5 2 7 6 6 11-1 4-4 6-6 7v3H11v-3c-2-1-5-3-6-7-1-5 1-9 6-11V6H9zM9 15v3h14v-3zM11 21h10v3H11z'),
   // emblemas
   vesper: F('M20 2A15 15 0 0 0 5 16a15 15 0 0 0 15 14v-6a9 9 0 0 1 0-16z') + F('M23 2h4v11h-4zM23 19h4v11h-4z'),
   brann: F('M4 22h11v8H4zM17 22h11v8H17zM10 12h12v8H10zM4 12h4v8H4zM24 12h4v8h-4zM8 2h16v8H8z'),
@@ -69,6 +78,7 @@ const GUNS = {
   wasp: 'M3 8h7V5h34v3h14v3H44v3h-6v9h-7v-9h-5l-2 6h-7l2-6h-9l-7 4z',
   thunder: 'M1 11l15-4h46v3H40v1.500h18V15H34l-2 1H22l-3 5h-6l2-6L1 20z',
   reaper: 'M1 9h13l3-3h8V3h10v3h15v2h13v3H48v2h-8l2 10h-7l-3-9h-4l-3 6h-6l2-6h-7L1 18z',
+  keraunos: 'M1 10l14-4h16l2-4 8 2-3 3h10l4-5h11l-9 8 9 8H48l-4-5h-9l3 4-8 2-2-5h-6l-3 7h-7l2-8z',
   needle: 'M0 11h14l4-3h6V6h-2V2h18v4h-3v2h10v1h17v2H46v2H32l-3 1-3 6h-6l2-6h-8L0 20z',
 };
 export const icon = (n) => (GUNS[n] ? svg(F(GUNS[n]), '0 0 64 24', 'ico gun') : svg(RAW[n] || RAW.x));
@@ -77,6 +87,13 @@ export const isGun = (n) => !!GUNS[n];
 export const PATHS = {
   sigil: new Path2D('M0-7 7 0 0 7-7 0z'),
   gate: new Path2D('M-7 8V-1L0-8l7 7v9H3V1L0-2-3 1v7z'),
+  lock: new Path2D('M-4-1v-2a4 4 0 0 1 8 0v2h2v8H-6v-8zm2 0h4v-2a2 2 0 0 0-4 0z'),
+  ammo: new Path2D('M-6-1l2-5 2 5v7h-4zM-2 6v-7l2-5 2 5v7zM2-1l2-5 2 5v7H2z'),
+  crown: new Path2D('M-7-4l4 3 3-6 3 6 4-3-2 10H-5z'),
+  melee: new Path2D('M-7 6L4-7l3-1-1 4-9 10-1-1-2 3z'),
+  flame: new Path2D('M0-8c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 3-6l1 3c1-2 1-4 1-7z'),
+  urn: new Path2D('M-4-7h8v2H3v2c3 1 4 3 3 6-1 2-2 3-3 4h-6c-1-1-2-2-3-4-1-3 0-5 3-6v-2h-1z'),
+  boon: new Path2D('M0-8l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'),
   cross: new Path2D('M-1.500-5h3v3.500H5v3H1.500V5h-3V1.500H-5v-3h3.500z'),
 };
 

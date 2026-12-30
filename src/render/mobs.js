@@ -1,15 +1,15 @@
 // Super Maze: monstruos (modelos nuevos en beasts.js), pinchos y sierras. Un dibujo por criatura; las trampas van instanciadas.
 import * as THREE from 'three';
 import { Sculpt, mat, ball, bar, horn, ring, rbox, cloth, prof, lathe, bodyMaterial, lookUniforms } from './sculpt.js';
-import { MOBS } from '../core/config.js';
+import { MOBS, VIGIL } from '../core/config.js';
 import { hazardAt } from '../core/supermaze.js';
-import { houndModel, amphoraModel, shadeModel, gorgonModel, cyclopsModel } from './beasts.js';
+import { houndModel, amphoraModel, shadeModel, gorgonModel, cyclopsModel, lostModel } from './beasts.js';
 
 const { sin, cos, PI, min, max, abs, hypot } = Math;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), sm = (v) => { const t = max(0, min(1, v)); return t * t * (3 - 2 * t); };
-const ST = { idle: 0, run: 1, windup: 2, hit: 3, aim: 4, charge: 5, stun: 6 };
+const ST = { idle: 0, run: 1, windup: 2, hit: 3, aim: 4, charge: 5, stun: 6, out: 7, pry: 8, climb: 9, rise: 10 };
 /** Aspecto en juego: brillo, aura al preparar el ataque, tamaño del paso y esfera de recorte. */
-const LOOK = { goblin: ['#c9e04a', '#ff3a18', 1.5, 0.7, 1.1], hound: ['#ff8a3c', '#ff5a10', 1.9, 0.7, 1.2], amphora: ['#ffb12e', '#ff7a10', 1.1, 0.8, 1], shade: ['#8fe3ff', '#7fd4ff', 9, 1.1, 1.5], gorgon: ['#c8ff7a', '#e6ff3a', 9, 1, 1.7], cyclops: ['#ff8a7a', '#ff2a18', 2.6, 1.4, 2.4], boss: ['#ff5a2c', '#ff3a18', 3.1, 1.6, 2.6] };
+const LOOK = { lost: ['#ff7a3c', '#ff3a18', 1.45, 0.95, 1.3], goblin: ['#c9e04a', '#ff3a18', 1.5, 0.7, 1.1], hound: ['#ff8a3c', '#ff5a10', 1.9, 0.7, 1.2], amphora: ['#ffb12e', '#ff7a10', 1.1, 0.8, 1], shade: ['#8fe3ff', '#7fd4ff', 9, 1.1, 1.5], gorgon: ['#c8ff7a', '#e6ff3a', 9, 1, 1.7], cyclops: ['#ff8a7a', '#ff2a18', 2.6, 1.4, 2.4], boss: ['#ff5a2c', '#ff3a18', 3.1, 1.6, 2.6] };
 const PARENT = { headR: 'chest', headL: 'chest', chest: 'hips', head: 'chest', armR: 'chest', armL: 'chest', foreR: 'armR', foreL: 'armL', thighR: 'hips', thighL: 'hips', shinR: 'thighR', shinL: 'thighL' };
 const both = (J) => { for (const k of Object.keys(J)) if (k.endsWith('R')) J[k.slice(0, -1) + 'L'] = [-J[k][0], J[k][1], J[k][2]]; return J; };
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler(), _c = new THREE.Color();
@@ -54,7 +54,7 @@ function bossModel() {
   return { J, geo: S.build(0.05) };
 }
 let G = null;
-const models = () => (G ||= { goblin: goblinModel(), boss: bossModel(), hound: houndModel(), amphora: amphoraModel(), shade: shadeModel(), gorgon: gorgonModel(), cyclops: cyclopsModel(), ...traps() });
+const models = () => (G ||= { goblin: goblinModel(), boss: bossModel(), hound: houndModel(), amphora: amphoraModel(), shade: shadeModel(), gorgon: gorgonModel(), cyclops: cyclopsModel(), lost: lostModel(), ...traps() });
 
 function traps() {
   const stone = mat('#2e2a25', 0, 0.9), hole = mat('#0b0a09', 0, 1), steel = mat('#b9b3a8', 0.9, 0.35), blood = mat('#5c1712', 0.5, 0.45), glow = mat('#ffffff', 0, 0.4, 1.6), iron = mat('#4b4643', 0.9, 0.5), out = {};
@@ -81,7 +81,7 @@ class Beast {
       this.ray = new THREE.Mesh(RAY, new THREE.MeshBasicMaterial({ color: '#ff3018', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); this.ray.frustumCulled = false; this.ray.visible = false; this.root.add(this.ray);
     }
   }
-  spawn(m) { this.n = m.n; this.dead = 0; this.born = 0; this.x = m.x; this.z = m.z; this.sp = 0; this.yaw = m.yaw; this.root.visible = true; this.b.hips.scale.set(1, 1, 1); this.rayL ??= 10; }
+  spawn(m) { this.n = m.n; this.dead = 0; this.born = 0; this.x = m.x; this.z = m.z; this.sp = 0; this.yaw = m.yaw; this.root.visible = true; this.b.hips.scale.set(1, 1, 1); this.rayL ??= 10; this.lame = (m.n * 37 + m.id.length * 11 + (+m.id.slice(1) || 0) * 17) % 10 / 5 - 1; this.lift = 0; }
   die() { if (!this.dead) this.dead = 1e-3; }
   pose(dt) {
     const { b, k, u, big } = this, t = (this.t += dt), st = this.st, age = this.age; this.born += dt;
@@ -101,6 +101,12 @@ class Beast {
       set('thigh' + s, sin(c) * 0.85 * R + (big ? 0.18 : 0.3) + low * 1.3 + k.lean * 0.4 + paw * 0.6 + D * 0.9, 0, (i ? -1 : 1) * (0.06 + 0.1 * k.stun)); set('shin' + s, -(0.3 + max(0, cos(c)) * 1.1 * R + low * 2.4 + paw * 0.9 + D * 1.1)); }
     if (kind === 'shade') { set('armR', 1.1 + up * 1.2 - sw * 1.4 + br * 0.1, 0, 0.25); set('armL', 1.1 + up * 1.2 - sw * 1.4 - br * 0.1, 0, -0.25); set('foreR', 0.5); set('foreL', 0.5); set('head', 0.1 + sw * 0.4, sin(t * 0.9) * 0.2, sin(t * 1.3) * 0.12); }
     if (kind === 'gorgon') { b.hips.rotation.set(-0.05 * R - k.aim * 0.15 - D * 1.2, sin(t * 2.4) * 0.14, sin(t * 3.1) * 0.06); set('chest', br * 0.04 + k.aim * 0.35, sin(t * 2.4 + 1) * -0.16, 0); set('head', k.aim * -0.3 + sw * 0.5, 0, sin(t * 2) * 0.08); if (k.aim > 0.02) { set('armR', 0.2, 0, 0.3 + k.aim * 1.1); set('armL', 0.2, 0, -0.3 - k.aim * 1.1); } }
+    if (kind === 'lost') { // un cuerpo que ya no recuerda correr: arrastra un pie, brazos por delante
+      const lag = sin(ph) > 0 ? 1 : 0.55, w = this.lame, reach = 0.5 + 0.7 * R; set('hips', -0.16 * R - D * 1.35, sin(ph) * 0.16 * R, w * 0.08 + cos(ph) * 0.1 * R); set('chest', -0.22 + br * 0.05 + up * 0.35 - sw * 0.7, -sin(ph) * 0.2 * R + (up - sw) * 0.45, -w * 0.12); set('head', 0.2 + sw * 0.4, sin(t * 0.9 + w * 5) * 0.2, w * 0.3 + sin(t * 1.3) * 0.12);
+      set('armR', reach + sin(ph) * 0.25 * R + up * 1.7 - sw * 0.9, 0, 0.12 + up * 0.3); set('armL', reach * (w > 0 ? 0.5 : 1) - sin(ph) * 0.25 * R + up * 1.1 - sw * 0.6, 0, -0.16); set('foreR', 0.35 + up * 0.5); set('foreL', 0.55); set(w > 0 ? 'thighL' : 'thighR', sin(ph + (w > 0 ? PI : 0)) * 0.55 * R * lag + 0.12 + D * 0.9, 0, 0);
+    }
+    if (st === ST.pry) { const q = sin(t * 9 + this.phase * 6); set('armR', 1.75 + q * 0.45, 0, 0.15); set('armL', 1.75 - q * 0.45, 0, -0.15); set('foreR', 0.35 - q * 0.3); set('foreL', 0.35 + q * 0.3); set('chest', -0.25 + 0.08 * q); }
+    if (st === ST.climb) { const c = sm(age / VIGIL.climb), a = sin(c * PI); set('hips', -0.95 * a, 0, 0.1 * a); set('armR', 1.5 * a + 0.3); set('armL', 1.5 * a + 0.3); set('thighR', 1.5 * a); set('shinR', -1.4 * a); }
     if (kind === 'amphora') { b.hips.rotation.z = sin(ph) * 0.16 * R + sin(t * 46) * 0.1 * up; b.hips.rotation.x = -0.1 * R; const f = 1 + up * 0.22; b.hips.scale.set(f, f, f); }
     if (this.ray) { this.ray.visible = k.aim > 0.05 && !this.dead; if (this.ray.visible) { const w = 0.02 + 0.05 * sm(age / 1.2) * (0.7 + 0.3 * sin(t * 50)); this.ray.position.set(0, MOBS.cyclops.beam.height + 0.25, -0.75); this.ray.rotation.x = -0.25 / max(4, this.rayL); this.ray.scale.set(w, w, this.rayL); this.ray.material.opacity = k.aim * 0.8; } }
     this.look(dt, up, sin(t * 22));
@@ -150,7 +156,8 @@ export class Monsters {
       if (a.dead) { a.dead += dt; if (a.dead > 1.25) { this.drop(m.id, a); continue; } } else if (!m.on) { a.gone = (a.gone || 0) + dt; if (a.gone > 0.4) { a.gone = 0; this.drop(m.id, a); } continue; }
       else { a.gone = 0; const v = hypot(m.x - a.x, m.z - a.z) / max(dt, 1e-3); a.sp = damp(a.sp, min(18, v), 10, dt); a.x = m.x; a.z = m.z; let d = m.yaw - a.yaw; d -= Math.round(d / (2 * PI)) * 2 * PI; a.yaw += d * (1 - Math.exp(-14 * dt)); if (m.st !== a.st) { a.st = m.st; a.age = 0; } else a.age += dt; }
       a.root.visible = hypot(a.x - cam.x, a.z - cam.z) > (a.big ? 1.15 : 0.5); // nunca se ve por dentro
-      a.root.position.set(a.x, 0, a.z); a.root.rotation.y = a.yaw; if (hypot(a.x - cam.x, a.z - cam.z) < 70) { if (a.ray && m.st === ST.aim) a.rayL = V.world.raycast({ x: a.x, y: MOBS.cyclops.beam.height, z: a.z }, { x: -sin(a.yaw), y: 0, z: -cos(a.yaw) }, 40).t; a.pose(dt); }
+      const rs = m.on && !a.dead && m.st >= ST.out; a.lift = rs && m.st === ST.climb ? sin(min(1, a.age / VIGIL.climb) * PI) * 0.95 : rs && m.st === ST.rise ? -(1 - sm(a.age / VIGIL.rise)) * MOBS[a.type].h : damp(a.lift || 0, 0, 14, dt); // trepar y brotar del suelo
+      a.root.position.set(a.x, a.lift, a.z); a.root.rotation.y = a.yaw; if (hypot(a.x - cam.x, a.z - cam.z) < 70) { if (a.ray && m.st === ST.aim) a.rayL = V.world.raycast({ x: a.x, y: MOBS.cyclops.beam.height, z: a.z }, { x: -sin(a.yaw), y: 0, z: -cos(a.yaw) }, 40).t; a.pose(dt); }
     }
     const T = this.traps; if (!T) return; const t = S.clock ?? V.time;
     T.sp.forEach((h, i) => { const s = hazardAt(h, t); _m.makeTranslation(h.x, (s.k - 1) * 1.5, h.z); T.spike.setMatrixAt(i, _m); const p = s.warn ? 0.5 + 0.5 * sin(t * 38) : 0; T.rune.setColorAt(i, _c.set(s.on ? '#ff2a10' : s.warn ? '#ff8a1c' : '#4a2c0c').multiplyScalar(s.warn ? 1 + p * 2 : s.on ? 1.6 : 1)); });

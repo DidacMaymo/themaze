@@ -1,5 +1,5 @@
 // Cliente de la partida: entrada, predicción del jugador local, interpolación de los demás y la vista V.
-import { MOVE, NET_HZ, CHARS, WEAPONS, MELEE, MOBS } from './core/config.js';
+import { MOVE, NET_HZ, CHARS, WEAPONS, MELEE, MOBS, PERKS } from './core/config.js';
 import { makeMaze } from './core/supermaze.js';
 import { World, wrapAngle, yawTo } from './core/world.js';
 import { makeBody, stepBody, startDash, speedMul } from './core/body.js';
@@ -38,6 +38,7 @@ export class Game {
       this.render.setWorld(this.world);
     }
     this.world.setShift(S.shift); this.world.locked = S.phase === 'buy';
+    if (S.vigil) { this.world.setDoors(S.vigil.doors); if (!this.gun.res) this.gun = new Gun('pulse', true); }
     this.world.walls = S.ents.filter((e) => e.kind === 'wall');
     if (me && this.seq < 0) this.place(me.x, me.z, me.yaw, me.seq); // primera vez o reconexión
   }
@@ -49,10 +50,13 @@ export class Game {
     // Lo que ya mostramos al pulsar no se repite cuando el host lo confirma
     if (mine && ['fire', 'melee', 'throw'].includes(e.t) && !e.local) return;
     switch (e.t) {
-      case 'round': this.gun = new Gun('pulse'); this.killer = null; this.ui.toggleShop?.(false); break;
-      case 'spawn': if (mine) { this.place(e.x, e.z, e.yaw, e.seq); this.gun.refill(); } break;
+      case 'round': this.gun = new Gun('pulse', V.S.game === 'vigil'); this.killer = null; this.ui.toggleShop?.(false); break;
+      case 'spawn': if (mine) { this.place(e.x, e.z, e.yaw, e.seq); if (this.gun.res) this.gun = new Gun('pulse', true); this.gun.refill(); } break;
       case 'live': if (this.ui.shopOpen) this.ui.toggleShop(false); break;
-      case 'buy': if (mine && WEAPONS[e.item]) { this.gun.mags = {}; this.gun.id = null; this.gun.set(e.item); this.gun.ammo = this.gun.w.mag; this.emit({ t: 'weapon', id: this.id, w: e.item }); } break;
+      case 'buy': if (mine && WEAPONS[e.item]) { this.gun.mags = {}; this.gun.id = null; this.gun.set(e.item); this.gun.ammo = this.gun.w.mag; this.gun.restock(e.item); this.emit({ t: 'weapon', id: this.id, w: e.item }); } break;
+      case 'ammo': if (e.all || mine) { this.gun.restock(e.w); if (!e.w) { this.gun.mags = {}; this.gun.ammo = this.gun.w.mag; } } break;
+      case 'down': if (mine) { this.ads = 0; this.body.dash = null; this.switchTo('pulse'); if (this.gun.ammo < 6) this.gun.ammo = 6; } break; // desde el suelo, con la pistola
+      case 'raise': if (mine) this.switchTo(V.me.primary); break;
       case 'kill': if (mine) { this.killer = e.by; this.ads = 0; } break;
       case 'hit': if (mine) this.shake = Math.min(1, this.shake + e.dmg / 90); if (mine && e.w === 'boss') this.fling(e); break;
       case 'slam': case 'charge': this.shake = Math.min(1, this.shake + 0.6 * Math.max(0, 1 - Math.hypot(e.x - this.body.x, e.z - this.body.z) / 18)); break;
@@ -124,7 +128,8 @@ export class Game {
       sprint: !this.settings.autoSprint === inp.down('ShiftLeft', 'ShiftRight') && !(inp.fire && g.w.auto), // con la opción activada, Mayús sirve para no correr
     } : {};
     this.tap = false;
-    this.move = move;
+    if (me.down > 0 && alive) Object.assign(move, { jump: false, tap: false, sprint: false, crouch: true });
+    this.move = move; this.using = control && inp.down('KeyF');
     if (alive) {
       const mias = S.ents.some((e) => e.kind === 'miasma' && S.players.find((p) => p.id === e.owner)?.team !== me.team && inMiasma(this.world, e, b));
       const mul = speedMul({ ...me, weapon: g.id }, mias);
@@ -132,7 +137,7 @@ export class Game {
     }
     // Arma
     const rate = fx.over > 0 ? CHARS.kite.ult.rate : 1, sp = Math.hypot(b.vx, b.vz);
-    g.update(dt, rate); this.meleeCd -= dt; this.qLock -= dt;
+    g.update(dt, rate, me.perks?.includes('bronze') ? PERKS.bronze.reload : 1); this.meleeCd -= dt; this.qLock -= dt;
     const spread = g.spread(this.ads > 0.7, sp, b.onGround, b.low), clicked = inp.click();
     if (control && alive && live && !(fx.ghost > 0) && (g.w.auto ? inp.fire : clicked)) {
       if (g.canFire()) this.shoot(S, me, spread);
@@ -154,7 +159,7 @@ export class Game {
 
     // Vista
     const ease = (from, to, v) => from + (to - from) * Math.min(1, dt * v);
-    this.eye = ease(this.eye, b.low ? MOVE.eyeLow : MOVE.eye, 14);
+    this.eye = ease(this.eye, me.down > 0 ? 0.6 : b.low ? MOVE.eyeLow : MOVE.eye, me.down > 0 ? 6 : 14);
     this.fovAdd = ease(this.fovAdd, Math.max(b.slide ? 9 : b.sprint && sp > MOVE.speed + 0.5 ? 5 : 0, Math.min(16, (sp - MOVE.sprint) * 2.4)), 8);
     this.roll = ease(this.roll, b.slide ? 0.045 : !b.onGround && b.walls ? 0.07 * Math.sign(b.wnx * Math.cos(b.yaw) - b.wnz * Math.sin(b.yaw)) : 0, 9);
     const sh = this.settings.shake ? this.shake ** 2 * 0.03 : 0;
@@ -163,13 +168,17 @@ export class Game {
       this.deadT = (this.deadT || 0) + dt;
       cam.y = lerp(b.y + MOVE.eye, b.y + 0.45, Math.min(1, this.deadT * 2.5));
       const k = this.killer && this.killer !== this.id && S.players.find((p) => p.id === this.killer);
-      if (k && k.alive) b.yaw = wrapAngle(b.yaw + wrapAngle(yawTo(k.x - b.x, k.z - b.z) - b.yaw) * Math.min(1, dt * 4));
-    } else this.deadT = 0;
+      const ally = S.vigil && this.deadT > 2.5 && S.players.filter((p) => p.alive).sort((p, q) => (p.down > 0) - (q.down > 0))[0]; // caído del todo: por encima del hombro de un aliado
+      if (ally) {
+        const o = { x: ally.x, y: ally.y + 1.9, z: ally.z }, d = { x: Math.sin(ally.yaw), y: 0, z: Math.cos(ally.yaw) }, L = Math.min(2.6, this.world.raycast(o, d, 3).t - 0.25);
+        Object.assign(cam, { x: o.x + d.x * L, y: o.y, z: o.z + d.z * L, yaw: ally.yaw, pitch: ally.pitch * 0.5 - 0.08, roll: 0 }); this.watching = ally.id;
+      } else if (k && k.alive) b.yaw = wrapAngle(b.yaw + wrapAngle(yawTo(k.x - b.x, k.z - b.z) - b.yaw) * Math.min(1, dt * 4));
+    } else { this.deadT = 0; this.watching = null; }
     const base = this.settings.fov;
     cam.fov = 2 * Math.atan(Math.tan(base * Math.PI / 360) / zoom) * 180 / Math.PI + (fx.over > 0 ? 6 : 0) + (b.dash ? 10 : 0) + this.fovAdd * (1 - this.ads);
     const V = {
       S, me, world: this.world, dt, time: this.time, cam,
-      local: { ads: this.ads, gun: { id: g.id, ammo: g.ammo, mag: g.w.mag, reloading: g.reloading, reload: g.w.reload }, spread, speed: sp, onGround: b.onGround, walk: b.low && !b.slide, low: b.low, slide: b.slide, sprint: b.sprint && sp > MOVE.speed, spectating: null, paused: this.paused, canQ: this.canQ(S, me), spawnAge: this.time - this.spawnAt },
+      local: { ads: this.ads, gun: { id: g.id, ammo: g.ammo, mag: g.w.mag, reserve: g.reserve, reloading: g.reloading, reload: g.w.reload }, spread, speed: sp, onGround: b.onGround, walk: b.low && !b.slide, low: b.low, slide: b.slide, sprint: b.sprint && sp > MOVE.speed, spectating: this.watching ?? null, paused: this.paused, canQ: this.canQ(S, me), spawnAge: this.time - this.spawnAt },
     };
     this.V = V;
     this.footsteps(S);
@@ -216,10 +225,12 @@ export class Game {
     if (!V || this.over) return;
     if (code === 'Tab') return this.ui.scoreboard(true);
     if (code === 'KeyM') return this.ui.bigMap?.(true);
-    if (code === 'KeyB') return this.ui.toggleShop();
+    if (code === 'KeyB') return V.S.vigil ? undefined : this.ui.toggleShop();
     if (this.ui.shopOpen || this.paused || !me.alive) return;
     if (code === 'Space') this.tap = true; // pulsación nueva: salto de pared
-    const live = V.S.phase === 'live';
+    const live = V.S.phase === 'live', vigil = !!V.S.vigil;
+    if (me.down > 0 && code !== 'KeyR') return; // en el suelo: disparar, recargar y arrastrarse
+    if (vigil && code === 'KeyF') { if (live) { this.flush(); this.session.sendCmd({ c: 'use' }); } return; }
     switch (code) {
       case 'KeyR': return this.reload();
       case 'Digit1': return this.switchTo(me.primary);
@@ -239,11 +250,11 @@ export class Game {
     }
   }
   keyup(code) { if (code === 'Tab') this.ui.scoreboard(false); if (code === 'KeyM') this.ui.bigMap?.(false); }
-  wheel() { const me = this.V?.me; if (me?.primary && !this.ui.shopOpen) this.switchTo(this.gun.id === 'pulse' ? me.primary : 'pulse'); }
+  wheel() { const me = this.V?.me; if (me?.primary && !(me.down > 0) && !this.ui.shopOpen) this.switchTo(this.gun.id === 'pulse' ? me.primary : 'pulse'); }
   /** Manda la posición exacta antes de una acción que depende de ella. */
   flush() { this.sendIn = 0; this.sendState(); }
   sendState() {
     const b = this.body, g = this.gun;
-    this.session.sendState({ seq: this.seq, x: r2(b.x), y: r2(b.y), z: r2(b.z), yaw: r3(b.yaw), pitch: r3(b.pitch), vx: r2(b.vx), vz: r2(b.vz), ads: this.ads > 0.5, walk: b.low && !b.slide, low: b.low, slide: b.slide, reloading: g.reloading > 0, weapon: g.id });
+    this.session.sendState({ seq: this.seq, x: r2(b.x), y: r2(b.y), z: r2(b.z), yaw: r3(b.yaw), pitch: r3(b.pitch), vx: r2(b.vx), vz: r2(b.vz), ads: this.ads > 0.5, walk: b.low && !b.slide, low: b.low, slide: b.slide, reloading: g.reloading > 0, weapon: g.id, use: !!this.using });
   }
 }

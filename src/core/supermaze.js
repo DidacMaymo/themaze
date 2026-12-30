@@ -2,13 +2,14 @@
 // Todos nacen en el Claro (centro), así que es justo aunque el laberinto no sea simétrico.
 import { CELL, MAZE } from './config.js';
 import { makeRng } from './rng.js';
+import { generateVigil } from './vigil.js';
 import { OPEN, WALL, SHIFT_A, SHIFT_B, DIRS, makeGrid, distField, generateMaze, isClosed } from './maze.js';
 
 const G = makeGrid(MAZE.n);
 const { N, C, EDGE_COUNT, idx, cellOf, inGrid, cellToWorld, edgeId, edgeBetween } = G;
 
 /** Laberinto de una ronda según el modo de juego. */
-export const makeMaze = (seed, game) => (game === 'maze' ? generateSuperMaze(seed) : generateMaze(seed));
+export const makeMaze = (seed, game) => (game === 'vigil' ? generateVigil(seed) : game === 'maze' ? generateSuperMaze(seed) : generateMaze(seed));
 
 export function generateSuperMaze(seed) {
   for (let a = 0; a < 400; a++) {

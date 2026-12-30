@@ -1,10 +1,10 @@
 // Monstruos del Super Maze y sus oleadas. SOLO corre en el host. Ranuras fijas: así el snapshot por diferencias viaja barato.
 import { MOBS, WAVES, CELL } from './config.js';
-import { DIRS, isClosed } from './maze.js';
+import { DIRS } from './maze.js';
 import { dist2d, yawTo, dirFrom } from './world.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
-export const ST = { idle: 0, run: 1, windup: 2, hit: 3, aim: 4, charge: 5, stun: 6 };
+export const ST = { idle: 0, run: 1, windup: 2, hit: 3, aim: 4, charge: 5, stun: 6, out: 7, pry: 8, climb: 9, rise: 10 }; // los cuatro últimos, de La Vigilia: fuera, arrancando tablas, entrando, saliendo del suelo
 const EYES = (p) => ({ x: p.x, y: (p.y || 0) + 1, z: p.z });
 
 export class Mobs {
@@ -74,7 +74,7 @@ export class Mobs {
     let best = null, bd = (m.hunt ? WAVES.hunterSight : m.K.sight) + (m.tgt ? 8 : 0); const beast = m.type === 'boss' && !m.hunt;
     const f = this.w.field(m.x, m.z), { N, worldToCell } = this.g;
     const look = (q) => { const [x, y] = worldToCell(q.x, q.z), c = f[y * N + x], d = c <= 1 || m.K.ghost ? dist2d(q, m) : c * CELL; if (c >= 0 && d < bd) { bd = d; best = q; } };
-    for (const p of this.m.players) if (p.alive && p.fx.invis <= 0 && p.fx.ghost <= 0 && p.fx.protect <= 0 && !this.safe(p) && (!beast || dist2d(p, m.home) < m.K.leash)) look(p);
+    for (const p of this.m.players) if (p.alive && !(p.down > 0) && p.fx.invis <= 0 && p.fx.ghost <= 0 && p.fx.protect <= 0 && !this.safe(p) && (!beast || dist2d(p, m.home) < m.K.leash)) look(p);
     for (const e of this.m.ents) if (e.kind === 'decoy' && !e.dead && !this.safe(e)) look(e); // el señuelo de Nox también engaña a los monstruos
     m.los = !!best && this.w.los(EYES(m), EYES(best));
     if (beast && best && !m.tgt && !m.los && m.hp >= m.K.hp) best = null; // dormido hasta que ve a alguien o le hieren
@@ -96,7 +96,7 @@ export class Mobs {
     }
     if (!straight) {
       const f = this.w.field(q.x, q.z), [x, y] = worldToCell(m.x, m.z), d = f[y * N + x];
-      if (d > 0) for (const [dx, dy] of DIRS) { const a = x + dx, b = y + dy; if (inGrid(a, b) && f[b * N + a] === d - 1 && !isClosed(this.w.maze.edges[edgeBetween(x, y, a, b)], this.w.shift)) { to = cellToWorld(a, b); break; } }
+      if (d > 0) for (const [dx, dy] of DIRS) { const a = x + dx, b = y + dy; if (inGrid(a, b) && f[b * N + a] === d - 1 && !this.w.edgeClosed(edgeBetween(x, y, a, b))) { to = cellToWorld(a, b); break; } }
     }
     const dx = to.x - m.x, dz = to.z - m.z, L = Math.hypot(dx, dz); if (L < 0.05) return;
     const s = Math.min(L, speed * dt), ox = m.x, oz = m.z;

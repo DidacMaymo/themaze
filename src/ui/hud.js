@@ -1,16 +1,18 @@
 // HUD de combate. update(V) corre cada fotograma: nada de crear nodos ni leer layout aquí.
-import { RULES, MOBS, WEAPONS, CHARS, ITEMS, CORNER_NAMES } from '../core/config.js';
+import { RULES, MOBS, WEAPONS, CHARS, ITEMS, CORNER_NAMES, PERKS } from '../core/config.js';
 import { playerColor, playerById, poolOf, ultReady, rulesOf, hasThread, DUO_NAMES } from '../core/view.js';
 import { h, setText, setHtml, setClass, setVar, setAttr, show, mmss, money, key } from './dom.js';
 import { icon } from './icons.js';
 import { createMinimap } from './minimap.js';
+import { createVigilHud } from './vigil.js';
+import { gunName as nameOf } from '../core/vigil.js';
 
 const GATES = ['Norte', 'Este', 'Sur', 'Oeste'];
 const ROOMS = { vault: 'Bóveda', shrine: 'Santuario', gate: 'Puerta', heart: 'Corazón', lair: 'Guarida' };
 const CAUSE = { melee: 'cuerpo a cuerpo', nade: 'un orbe volátil', trap: 'un cepo', miasma: 'miasma' };
-const BEAST = { goblin: 'Te ha cazado un duende', hound: 'Te ha devorado un Cerbero', amphora: 'Te ha reventado un ánfora maldita', shade: 'Un Espectro se ha llevado tu alma', gorgon: 'La Gorgona te ha convertido en piedra', cyclops: 'Te ha fulminado un Cíclope', boss: 'Te ha aplastado un minotauro', spikes: 'Has caído en los pinchos', saw: 'Te ha alcanzado una sierra' };
+const BEAST = { goblin: 'Te ha cazado un duende', hound: 'Te ha devorado un Cerbero', amphora: 'Te ha reventado un ánfora maldita', shade: 'Un Espectro se ha llevado tu alma', gorgon: 'La Gorgona te ha convertido en piedra', cyclops: 'Te ha fulminado un Cíclope', boss: 'Te ha aplastado un minotauro', lost: 'Un Perdido te ha arrastrado con los suyos', bleed: 'Nadie llegó a tiempo', spikes: 'Has caído en los pinchos', saw: 'Te ha alcanzado una sierra' };
 const FX = { root: ['trap', 'Atrapado', 'bad'], blind: ['eyeoff', 'Minimapa apagado', 'bad'], protect: ['shield', 'Protegido', ''], invis: ['ghost', 'Invisible', ''], ghost: ['vesper_x', 'Sin paredes', ''], over: ['bolt', 'Sobrecarga', ''], omni: ['eye', 'Omnisciencia', ''], thread: ['compass', 'Hilo a la salida', ''] };
-export const canBuy = (V) => V.S.phase === 'buy' || (V.S.phase === 'live' && (!V.me.alive || V.world.isShop(V.me.x, V.me.z)));
+export const canBuy = (V) => !V.S.vigil && (V.S.phase === 'buy' || (V.S.phase === 'live' && (!V.me.alive || V.world.isShop(V.me.x, V.me.z))));
 /** Tangente de medio campo VERTICAL. `cam.fov` es horizontal en 4:3, igual que en render/index.js. */
 const tanV = (fov) => Math.tan(fov * Math.PI / 360) * 0.75;
 const anim = (el, frames, ms, extra) => el.animate(frames, { duration: ms, easing: 'ease-out', ...extra });
@@ -18,6 +20,7 @@ const anim = (el, frames, ms, extra) => el.animate(frames, { duration: ms, easin
 /** Qué hacer ahora: {icon, text, sub, tone} */
 export function objectiveLine(V) {
   const { S, me, world } = V, left = S.need - poolOf(S, me), plural = (n) => `${n} sigilo${n === 1 ? '' : 's'}`;
+  if (S.game === 'vigil') return null; // lo cuenta src/ui/vigil.js
   if (S.game === 'maze') {
     if (S.phase === 'buy') return { icon: 'coin', text: 'Equípate. Fuera del Claro nadie está a salvo', tone: '' };
     if (S.phase !== 'live') return null;
@@ -120,6 +123,7 @@ export function createHud(ctx) {
 
   const el = h('div', { class: 'hud', hidden: true }, hurt, low, scope, markers, cross, hit, killTxt, dirs.map((d) => d.el), top, obj, beast, shiftWarn, mapBox, feed, extract, banner, dead, fxBox, shopCta, dock, purse, got, bigBox);
 
+  const vigil = createVigilHud(); el.append(...vigil.els);
   let W = innerWidth, H = innerHeight, frame = 0, queue = [], banUntil = 0, banPrio = 0, lastKill = null, bigOpen = false, lastHp = 100, distT = 0, now = 0, killT = null;
   addEventListener('resize', () => { W = innerWidth; H = innerHeight; });
 
@@ -145,6 +149,7 @@ export function createHud(ctx) {
   function placeMarkers(V) {
     const { S, me, cam, world } = V, items = [];
     frame++;
+    if (S.vigil && S.phase === 'live') vigil.markers(V, items);
     if (S.phase === 'live') {
       const free = S.sigils.filter((s) => !s.by);
       if (!me.marked) { let best = null, bd = 1e9; for (const s of free) { const d = (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2; if (d < bd) { bd = d; best = s; } } for (const s of free) items.push(['s' + s.id, 'sigil', s === best ? 'near' : 'sigil', s.x, 1.7, s.z, '']); }
@@ -152,7 +157,7 @@ export function createHud(ctx) {
       if (g && world.roomAt(me.x, me.z) !== g.id) { items.push(['gate', 'gate', me.marked ? 'gate go' : 'gate', g.x, 3, g.z, S.game === 'maze' ? 'Salida' : me.marked ? 'Puerta' : '']); }
       for (const p of S.players) if (p.id !== me.id && p.alive) {
         if (p.marked) items.push(['p' + p.id, p.team === me.team ? 'crown' : 'skull', p.team === me.team ? 'mate' : 'foe', p.x, p.y + 2.5, p.z, p.name]);
-        else if (p.team === me.team) items.push(['p' + p.id, 'arrow', 'mate dim', p.x, p.y + 2.5, p.z, p.name]);
+        else if (p.team === me.team && !(p.down > 0)) items.push(['p' + p.id, 'arrow', 'mate dim', p.x, p.y + 2.5, p.z, p.name]);
       }
     }
     const k = (H / 2) / tanV(cam.fov), sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw), sp = Math.sin(cam.pitch), cp = Math.cos(cam.pitch);
@@ -162,6 +167,7 @@ export function createHud(ctx) {
       const m = marker(id, ic, cls), dx = x - cam.x, dy = y - cam.y, dz = z - cam.z;
       const f = -dx * sy - dz * cy, r = dx * cy - dz * sy, zc = f * cp + dy * sp, yc = -f * sp + dy * cp;
       let px = r / Math.max(zc, 0.01) * k, py = -yc / Math.max(zc, 0.01) * k, off = zc < 0.1 || Math.abs(px) > mx || py < -up || py > dn;
+      if (S.vigil && ic === 'arrow' && !off) continue; // en La Vigilia el aliado a la vista ya lleva su nombre encima
       if (off) {
         if (zc < 0.1) { px = r; py = -yc + Math.max(0, -f) * 0.7; }
         const s = Math.min(mx / Math.max(1e-3, Math.abs(px)), (py < 0 ? up : dn) / Math.max(1e-3, Math.abs(py))); px *= s; py *= s;
@@ -182,10 +188,12 @@ export function createHud(ctx) {
     chips.forEach((c, i) => {
       const p = order[i]; show(c.el, p); if (!p) return;
       setVar(c.el, '--c', playerColor(S, p)); setHtml(c.ico, icon(p.alive ? p.char : 'skull')); setText(c.name, p.name);
+      setClass(c.el, 'fallen', p.down > 0); if (S.vigil) { setHtml(c.pips, `<em>${money(p.money)}</em>` + p.perks.map((q) => `<b style="background:${PERKS[q].color}"></b>`).join('')); setHtml(c.sig, ''); setClass(c.el, 'me', p.id === me.id); setClass(c.el, 'out', !p.alive); return; }
       setHtml(c.pips, Array.from({ length: S.wins }, (_, n) => `<i class="${n < p.wins ? 'on' : ''}"></i>`).join('')); setAttr(c.pips, 'aria-label', `${p.wins} rondas`);
       setHtml(c.sig, p.sigils ? icon('sigil') + p.sigils : '');
       setClass(c.el, 'me', p.id === me.id); setClass(c.el, 'out', !p.alive); setClass(c.el, 'marked', p.marked);
     });
+    if (S.vigil) { vigil.clock(V, { num: clockNum, lbl: clockLbl, fg: clockFg, clock }); show(shiftWarn, false); show(obj, false); show(beast, false); return; }
     const R = rulesOf(S), live = S.phase === 'live', left = live ? S.shiftIn : S.left, total = live ? R.shiftEvery : S.phase === 'buy' ? (S.round === 1 ? R.firstBuyTime : R.buyTime) : R.roundEndTime;
     setText(clockNum, String(Math.max(0, Math.ceil(left)))); setText(clockLbl, live ? 'se mueve' : S.phase === 'buy' ? 'compra' : 'ronda');
     setVar(clockFg, 'stroke-dashoffset', (100 - Math.min(100, left / total * 100)).toFixed(1));
@@ -226,7 +234,7 @@ export function createHud(ctx) {
     setText(sx.n, up ? '' : Math.floor(me.ult / C.ult.cost * 100) + '%'); setClass(sx.el, 'cool', !up); setClass(sx.el, 'ready', up);
     for (const [s, n] of [[s4, me.items.medkit], [sg, me.items.nade]]) { setText(s.n, n ? String(n) : ''); setClass(s.el, 'none', !n); }
     // arma
-    setHtml(gunIco, icon(g.id)); setText(gunName, w.name); setText(ammo, String(g.ammo)); setText(mag, '/ ' + g.mag);
+    setHtml(gunIco, icon(g.id)); setText(gunName, nameOf(me, g.id)); setClass(gun, 'forged', nameOf(me, g.id) !== w.name); setText(ammo, String(g.ammo)); setText(mag, '/ ' + (S.vigil ? g.reserve : g.mag));
     setClass(gun, 'few', g.ammo <= g.mag * 0.25); setClass(gun, 'reloading', g.reloading > 0); setVar(rel, '--v', g.reloading > 0 ? (1 - g.reloading / g.reload).toFixed(2) : 0);
     // estados
     const seen = Math.max(0, ...me.rev.filter((_, t) => t !== me.team));
@@ -266,6 +274,7 @@ export function createHud(ctx) {
   function drawDead(V) {
     const { S, me, local } = V, on = !me.alive && S.phase === 'live'; show(dead, on);
     if (!on) return;
+    setText(dead.children[1].firstChild, S.vigil ? 'Vuelves cuando acabe la oleada' : 'Vuelves en'); show(deadN, !S.vigil); show(dead.children[2], !S.vigil);
     setText(deadN, String(Math.max(0, Math.ceil(me.respawnIn))));
     const k = lastKill?.by && playerById(S, lastKill.by);
     const w = lastKill && (CAUSE[lastKill.w] || WEAPONS[lastKill.w]?.name || '');
@@ -280,12 +289,12 @@ export function createHud(ctx) {
     bigMap(on) { bigOpen = !!on; show(bigBox, bigOpen); show(mapBox, !bigOpen); },
     update(V, shopOpen) {
       now = V.time;
-      drawTop(V); drawDock(V); drawCenter(V, shopOpen); drawExtract(V); drawDead(V); show(markers, V.me.alive); if (V.me.alive) placeMarkers(V); runBanner();
+      drawTop(V); drawDock(V); drawCenter(V, shopOpen); drawExtract(V); drawDead(V); vigil.update(V); show(markers, V.me.alive); if (V.me.alive) placeMarkers(V); runBanner();
       const [cx, cz] = [V.me.x, V.me.z], room = V.world.roomAt(cx, cz);
       const q = CORNER_NAMES[cz < 0 ? (cx < 0 ? 0 : 1) : cx < 0 ? 3 : 2];
       const mz = V.S.game === 'maze';
-      setText(place, room ? (room === 'heart' ? (mz ? 'El Claro' : 'Corazón') : mz && room.startsWith('gate') ? '¡La salida!' : `${ROOMS[room.slice(0, -1)]} ${room.startsWith('gate') ? GATES[+room.slice(-1)] : CORNER_NAMES[+room.slice(-1)]}`) : `Pasillos de ${q}`);
-      show(shopCta, V.S.phase === 'buy' && !shopOpen);
+      if (V.S.vigil) setText(place, vigil.place(V)); else setText(place, room ? (room === 'heart' ? (mz ? 'El Claro' : 'Corazón') : mz && room.startsWith('gate') ? '¡La salida!' : `${ROOMS[room.slice(0, -1)]} ${room.startsWith('gate') ? GATES[+room.slice(-1)] : CORNER_NAMES[+room.slice(-1)]}`) : `Pasillos de ${q}`);
+      show(shopCta, V.S.phase === 'buy' && !V.S.vigil && !shopOpen);
       map.update(V, { rotate: ctx.settings.minimapRotate, bigOpen });
     },
     event(e, V) {
@@ -295,6 +304,7 @@ export function createHud(ctx) {
         setClass(hit, 'head', head); hit.getAnimations().forEach((a) => a.cancel());
         anim(hit, [{ opacity: 1, transform: `translate(-50%,-50%) scale(${head ? 1.5 : 1.15})` }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.5 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1)' }], head ? 320 : 220);
       };
+      if (S.vigil && vigil.event(e, V, { announce, feedRow, who, pop, mark, warn })) return;
       switch (e.t) {
         case 'mobHit': if (e.by === me.id) mark(false); break;
         case 'mobDie': {

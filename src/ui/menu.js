@@ -1,9 +1,10 @@
 // Portada, cómo se juega, ajustes y pausa.
-import { RULES, MAZE, MOBS, GAMES } from '../core/config.js';
+import { RULES, MAZE, MOBS, VILLAINS, GAMES, VIGIL, PERKS, BOONS } from '../core/config.js';
 import { h, setText, setAttr, show, key, dec2 } from './dom.js';
 import { icon, logo } from './icons.js';
 import artClassic from './art/classic.jpg';
 import artMaze from './art/maze.jpg';
+import artVigil from './art/vigil.jpg';
 
 export function createMenu(ctx) {
   const { api } = ctx;
@@ -23,13 +24,13 @@ export function createMenu(ctx) {
     api.join(c, n);
   });
   const doCreate = withName((n) => api.create(n, game));
-  // Los dos juegos, a la vista: se elige uno y las acciones de abajo se refieren a él
+  // Los juegos, a la vista: se elige uno y las acciones de abajo se refieren a él
   let game = GAMES[ctx.settings.game] ? ctx.settings.game : 'maze';
   const pick = (g) => { if (g === game) return; game = g; api.sound?.('click'); ctx.save({ game }); draw(); };
-  const ART = { classic: artClassic, maze: artMaze };
-  const cards = ['maze', 'classic'].map((k) => ({ k, el: h('button', { class: 'mode ' + k, type: 'button', onclick: () => pick(k), ondblclick: () => bots.click() },
+  const ART = { classic: artClassic, maze: artMaze, vigil: artVigil };
+  const cards = ['vigil', 'maze', 'classic'].map((k) => ({ k, el: h('button', { class: 'mode ' + k, type: 'button', onclick: () => pick(k), ondblclick: () => bots.click() },
     h('img', { src: ART[k], alt: '', draggable: 'false' }), h('span', { class: 'mode-txt' }, h('span', { class: 'mode-name' }, GAMES[k].name), h('span', { class: 'mode-desc' }, GAMES[k].long)),
-    k === 'maze' && h('span', { class: 'mode-foes', 'aria-hidden': 'true', html: Object.keys(MOBS).map((m) => icon(m)).join('') })) }));
+    k === 'maze' && h('span', { class: 'mode-foes', 'aria-hidden': 'true', html: VILLAINS.map((m) => icon(m)).join('') })) }));
   const modes = h('div', { class: 'modes', role: 'group', 'aria-label': 'Elige el juego' }, cards.map((c) => c.el));
   const invite = h('button', { class: 'btn primary big', type: 'button', onclick: doJoin });
   const create = h('button', { class: 'btn big', type: 'button', onclick: doCreate }, 'Crear sala');
@@ -109,16 +110,35 @@ const STEPS = [
 ];
 const CONTROLS = [
   [['W', 'A', 'S', 'D'], 'Moverse'], [['Mayús'], 'Andar'], [['C'], 'Agacharse sin ruido'], [['C'], 'Corriendo: deslizarse'], [['Espacio'], 'Saltar'], [['Espacio'], 'Junto a un muro: rebotar'], [['C', 'Espacio'], 'Mantener: acelerar a saltos'],
-  [['Clic izq.'], 'Disparar'], [['Clic der.'], 'Apuntar'], [['R'], 'Recargar'], [['1', '2'], 'Cambiar de arma'], [['V'], 'Cuerpo a cuerpo'],
+  [['Clic izq.'], 'Disparar'], [['Clic der.'], 'Apuntar'], [['R'], 'Recargar'], [['1', '2'], 'Cambiar de arma'], [['V'], 'Cuerpo a cuerpo'], [['F'], 'Usar (La Vigilia)'],
   [['Q'], 'Habilidad'], [['X'], 'Definitiva'], [['4'], 'Vial de vida'], [['G'], 'Orbe volátil'],
   [['B'], 'Tienda'], [['M'], 'Mapa grande'], [['Tab'], 'Marcador'],
+];
+const VIGIL_DIAGRAMS = [
+  // grieta con tablas
+  `<path d="M8 74V10h44M108 10h44v64" ${W}/><path d="M52 10v58M108 10v58" stroke="#8d8069" stroke-width="5"/><path d="M48 24l64 6M48 42l64-5M48 56l64 3" stroke="#e2b04a" stroke-width="7"/><path d="M73 74h14v-12H73z" fill="#35d0ba"/>`,
+  // sello de pago
+  `<path d="M8 10h56M96 10h56M8 74h56M96 74h56" ${W}/><path d="M64 10v64M96 10v64" stroke="#e2b04a" stroke-width="4"/><path d="M80 24l13 18-13 18-13-18z" fill="#e2b04a"/><path d="M20 42h30M42 34l9 8-9 8" fill="none" stroke="#35d0ba" stroke-width="4"/>`,
+  // llama y ofrendas
+  `<path d="M62 74h36l-6-16H68z" fill="#8d8069"/><path d="M80 8c4 12 15 16 15 29a15 15 0 0 1-30 0c0-8 6-10 7-17 4 3 6 6 6 10 3-6 4-13 2-22z" fill="#ffb12e"/><path d="M14 74V46h24v28M122 74V46h24v28" ${W}/><circle cx="26" cy="36" r="7" fill="#ff4d8d"/><circle cx="134" cy="36" r="7" fill="#4cc9f0"/>`,
+  // levantar
+  `<path d="M8 76h144" ${W}/><path d="M34 62h40v10H34z" fill="#ff5a45"/><path d="M86 34h16v38H86z" fill="#35d0ba"/><path d="M88 46L68 60" stroke="#35d0ba" stroke-width="6"/><path d="M54 48V20M44 30l10-11 10 11" fill="none" stroke="#e2b04a" stroke-width="5"/>`,
+];
+const VIGIL_STEPS = [
+  ['Sella las grietas', 'Los Perdidos arrancan las tablas y trepan. Mantén F junto a una grieta para repararla y ganar óbolos.'],
+  ['Compra en los muros', `Cada impacto paga; a la máscara, más. Abre sellos, coge armas de la pared o prueba suerte en la urna (${VIGIL.urn.price}).`],
+  ['Prende la Llama', 'Está en El Oráculo. Sin ella, los altares y la forja duermen.'],
+  ['Nadie se queda atrás', `Un caído aguanta ${VIGIL.bleed} s en el suelo. Mantén F a su lado para levantarlo. Si caéis todos, se acabó.`],
 ];
 const steps = (list, pics) => h('ol', { class: 'steps' }, list.map(([t, d], i) => h('li', {}, h('div', { html: `<svg viewBox="0 0 160 84" aria-hidden="true">${pics[i]}</svg>` }), h('h3', {}, t), h('p', {}, d))));
 export function howContent(ctx, game = 'classic') {
   const classic = h('div', {}, steps(STEPS, DIAGRAMS), classicNote());
-  const maze = h('div', {}, steps(MAZE_STEPS, MAZE_DIAGRAMS), h('ul', { class: 'foes' }, Object.entries(MOBS).map(([k, m]) => h('li', { class: k }, h('span', { html: icon(k) }), h('div', {}, h('h3', {}, m.name), h('p', {}, m.tip))))), h('p', { class: 'how-shift' }, h('b', {}, 'Al morir vuelves al Claro.'), ` Allí nadie puede herirte y está la tienda. Si a los ${Math.floor(MAZE.rules.collapseAt / 60)} minutos nadie ha salido, la salida se revela a todos.`));
-  let now = game; const draw = () => { show(classic, now !== 'maze'); show(maze, now === 'maze'); }; draw();
-  return h('div', { class: 'how' }, ctx.segmented(Object.entries(GAMES).map(([k, g]) => [k, g.name]), () => now, (v) => { now = v; draw(); }).el, classic, maze, controls());
+  const maze = h('div', {}, steps(MAZE_STEPS, MAZE_DIAGRAMS), h('ul', { class: 'foes' }, VILLAINS.map((k) => [k, MOBS[k]]).map(([k, m]) => h('li', { class: k }, h('span', { html: icon(k) }), h('div', {}, h('h3', {}, m.name), h('p', {}, m.tip))))), h('p', { class: 'how-shift' }, h('b', {}, 'Al morir vuelves al Claro.'), ` Allí nadie puede herirte y está la tienda. Si a los ${Math.floor(MAZE.rules.collapseAt / 60)} minutos nadie ha salido, la salida se revela a todos.`));
+  const row = (o, note) => Object.entries(o).map(([, m]) => h('li', { style: { color: m.color } }, h('span', { html: icon(m.icon) }), h('div', {}, h('h3', {}, m.name), h('p', {}, note(m)))));
+  const vigil = h('div', {}, steps(VIGIL_STEPS, VIGIL_DIAGRAMS), h('ul', { class: 'foes' }, row(PERKS, (m) => `${m.desc}. ${m.price} óbolos`), row(BOONS, (m) => `${m.desc}. Lo sueltan los caídos`)),
+    h('p', { class: 'how-shift' }, h('b', {}, `Cada ${VIGIL.boss} oleadas baja el Minotauro.`), ' Entre oleadas el santuario mueve sus muros. Se juega de 1 a 4, siempre en el mismo bando, y no hay tienda: todo está en las paredes.'));
+  let now = game; const draw = () => { show(classic, now === 'classic'); show(maze, now === 'maze'); show(vigil, now === 'vigil'); }; draw();
+  return h('div', { class: 'how' }, ctx.segmented(Object.entries(GAMES).map(([k, g]) => [k, g.name]), () => now, (v) => { now = v; draw(); }).el, classic, maze, vigil, controls());
 }
 const classicNote = () => h('p', { class: 'how-shift' }, h('b', {}, `Cada ${RULES.shiftEvery} s el laberinto se mueve.`), ` Unos muros se hunden y otros se alzan; el reloj de arriba te avisa ${RULES.shiftWarn} s antes. En el minuto ${Math.floor(RULES.collapseAt / 60)}:${RULES.collapseAt % 60} empieza el Colapso: cada vez hacen falta menos sigilos.`);
 const controls = () => h('dl', { class: 'controls' }, CONTROLS.map(([k, t]) => h('div', {}, h('dt', {}, k.map(key)), h('dd', {}, t))));

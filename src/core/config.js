@@ -48,6 +48,8 @@ export const WEAPONS = {
   thunder: { name: 'Trueno',  type: 'Escopeta',      price: 1300, dmg: 15, pellets: 8, rpm: 75,  mag: 6,  reload: 2.3, auto: false, spread: 0.060, ads: 0.048, recoil: 0.045, head: 1.25, near: 6,  far: 16, minMul: 0.2,  zoom: 1.1, move: 0.98 },
   reaper:  { name: 'Segador', type: 'Rifle',         price: 2900, dmg: 26, pellets: 1, rpm: 500, mag: 25, reload: 2.2, auto: true,  spread: 0.018, ads: 0.005, recoil: 0.013, head: 1.7, near: 22, far: 48, minMul: 0.75, zoom: 1.45, move: 0.95 },
   needle:  { name: 'Aguja',   type: 'Francotirador', price: 2700, dmg: 110, pellets: 1, rpm: 48,  mag: 4,  reload: 2.8, auto: false, spread: 0.070, ads: 0.0006, recoil: 0.06, head: 2,   near: 60, far: 90, minMul: 0.9,  zoom: 3.2, move: 0.9, scope: true },
+  // Solo sale de la urna de La Vigilia: el rayo salta de un enemigo a otro
+  keraunos: { name: 'Keraunos', type: 'Rayo cautivo', price: 0, urn: true, dmg: 150, pellets: 1, rpm: 95, mag: 8, reload: 2.4, auto: false, spread: 0.012, ads: 0.003, recoil: 0.04, head: 1.2, near: 40, far: 70, minMul: 0.8, zoom: 1.35, move: 0.97, chain: { n: 5, range: 6.5, mul: 0.75 } },
 };
 export const MELEE = { dmg: 55, range: 2.3, cd: 0.8 };
 export const NADE = { dmg: 90, radius: 5, fuse: 1.6, speed: 15, max: 2 };
@@ -107,6 +109,7 @@ export const CHAR_IDS = Object.keys(CHARS);
 export const GAMES = {
   classic: { name: 'Sigilos', desc: 'Reúne 3 sigilos y escapa por la puerta.', long: 'Roba tres sigilos, corre a la puerta y aguanta mientras todos van a por ti.' },
   maze: { name: 'Super Maze', desc: 'Una salida, oleadas de monstruos y muros que se mueven.', long: 'Una sola salida, siete villanos en oleadas y un laberinto que cambia. Gana quien la encuentre.' },
+  vigil: { name: 'La Vigilia', desc: 'Cooperativo: aguantad juntos oleadas sin fin.', long: 'De 1 a 4 aliados contra los Perdidos. Sella las grietas, abre el santuario y resiste una oleada más.' },
 };
 /** Super Maze: `rules` sustituye a RULES; el resto son el laberinto, las trampas y las criaturas. */
 export const MAZE = {
@@ -131,7 +134,10 @@ export const MOBS = {
     beam: { min: 3, max: 26, windup: 1.2, lock: 0.35, width: 0.75, height: 1.35, dmg: 50, cd: 5 } },
   boss: { name: 'Minotauro', tip: 'Haz que se estampe contra un muro', hp: 600, r: 0.95, h: 2.9, speed: 5.4, dmg: 35, range: 2.7, windup: 0.6, cd: 1.5, sight: 17, leash: 32, money: 800, ult: 30, respawn: 90, thread: 20,
     charge: { min: 5.5, max: 20, windup: 0.95, lock: 0.25, speed: 15, dist: 24, dmg: 55, cd: 6, stun: 2.2, stunMul: 1.5, push: 11, lift: 5 } },
+  lost: { name: 'Perdido', tip: 'Fue competidor, como tú. Apunta a la máscara', vigil: true, hp: 60, r: 0.42, h: 1.86, head: 1.5, speed: 2, dmg: 32, range: 1.6, windup: 0.42, cd: 1.1, sight: 200, money: 50, ult: 2 },
 };
+/** Los villanos del Super Maze (el Perdido solo vive en La Vigilia). */
+export const VILLAINS = Object.keys(MOBS).filter((k) => !MOBS[k].vigil);
 /** Oleadas del Super Maze. Cada una estrena un villano (en orden distinto cada ronda) y endurece a todos. */
 export const WAVES = {
   first: 6, every: 30, rest: 6,  // s hasta la primera, entre oleadas, y respiro si se limpia antes
@@ -141,3 +147,42 @@ export const WAVES = {
   hunter: 3,                     // cada cuántas oleadas viene un Minotauro cazador
   hunterSight: 90,
 };
+
+/** La Vigilia: cooperativo de oleadas sin fin en un santuario cerrado. `rules` sustituye a RULES. */
+export const VIGIL = {
+  rules: { firstBuyTime: 7, buyTime: 7, roundEndTime: 8, startMoney: 400, maxMoney: 99999, shiftEvery: 1e6, shiftWarn: 5, collapseAt: 1e7, hardCap: 1e7, need: 0, needTeams: 0, protect: 1.5, ultPassive: 0.25 },
+  n: 13, reach: 2.1,              // m a los que se usa una estación
+  rest: 11,                       // s de respiro entre oleadas; al acabar, el santuario mueve sus muros
+  // Cuántos vienen: (base + lin·n + cuad·n²) · factor por número de jugadores
+  size: { base: 5, lin: 2.7, quad: 0.13, max: 130, players: [0.8, 1.1, 1.45, 1.8] },
+  gap: [1.5, 0.35],               // s entre apariciones: primera oleada y mínimo
+  hp: { lin: 0.2, until: 10, exp: 1.08 }, // dureza: lineal hasta `until`, exponencial después
+  speed: { base: 1.9, grow: 0.36, max: 6.1 },
+  weights: { lost: 11, goblin: 1.8, amphora: 1.1, hound: 1.7, shade: 0.8, gorgon: 0.5, cyclops: 0.4 },
+  from: { lost: 1, goblin: 3, amphora: 4, hound: 6, shade: 8, gorgon: 11, cyclops: 13 }, // oleada en que se estrena cada uno
+  boss: 5, bossSize: 0.6,         // cada cuántas oleadas baja el Minotauro
+  hitMoney: 6, headMoney: 85, meleeMoney: 105,
+  planks: 5, plankBreak: 1.15, plankFix: 0.65, plankMoney: 9, plankCap: 135, climb: 0.85, rise: 1.2, graves: 0.22,
+  regenAfter: 4, regen: 24,
+  bleed: 32, raise: 3, raiseHp: 60, selfRise: 3.5, raiseMoney: 120, downSpeed: 0.28,
+  forge: { price: 4200, mul: 2.4 }, ammo: 0.4, forgedAmmo: 1.1, // fracción del precio del arma
+  urn: { price: 850, spin: 3, keep: 9, uses: [4, 8], weights: { wasp: 3, thunder: 3, reaper: 3, needle: 2, keraunos: 1.2 } },
+  drop: { chance: 0.03, max: 4, ttl: 24, boon: 22 },
+  reserve: { pulse: 96, wasp: 210, thunder: 48, reaper: 175, needle: 32, keraunos: 32 },
+  walls: { wasp: 1100, thunder: 1000, reaper: 2200, needle: 1900 },
+};
+export const PERKS = {
+  lion: { name: 'Piel de león', god: 'Heracles', desc: 'Recibes un 45 % menos de daño', price: 2300, color: '#ff8a3d', mul: 0.55, icon: 'plate' },
+  hermes: { name: 'Sandalias aladas', god: 'Hermes', desc: 'Corres un 13 % más', price: 1700, color: '#4cc9f0', speed: 1.13, icon: 'move' },
+  bronze: { name: 'Manos de bronce', god: 'Hefesto', desc: 'Recargas un 70 % más rápido', price: 2600, color: '#ffe14d', reload: 1.7, icon: 'reload' },
+  seed: { name: 'Semilla de granada', god: 'Perséfone', desc: 'Te levanta sola una vez y alzas a otros el doble de rápido', price: 1500, color: '#ff4d8d', icon: 'medkit' },
+  aegis: { name: 'Égida', god: 'Atenea', desc: '60 de armadura al empezar cada oleada', price: 2000, color: '#a78bfa', armor: 60, icon: 'shield' },
+};
+export const BOONS = {
+  wrath: { name: 'Ira del laberinto', desc: 'Todos los Perdidos caen', color: '#ff5a3c', icon: 'skull' },
+  fury: { name: 'Filo de Átropos', desc: 'Cada golpe mata', color: '#f1e8d2', icon: 'melee' },
+  gold: { name: 'Cuerno de la abundancia', desc: 'Óbolos dobles', color: '#ffd23a', icon: 'coin' },
+  quiver: { name: 'Carcaj sin fondo', desc: 'Munición al máximo', color: '#7dffcf', icon: 'ammo' },
+  mason: { name: 'Mano del cantero', desc: 'Todas las grietas selladas', color: '#4cc9f0', icon: 'wall' },
+};
+export const FORGED = { pulse: 'Latido de Cronos', wasp: 'Enjambre de Aristeo', thunder: 'Voz de Tifón', reaper: 'Hoz de Deméter', needle: 'Huso de Cloto', keraunos: 'Keraunos desatado' };

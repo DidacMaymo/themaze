@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CharRig } from './characters.js';
 import { Sculpt, mat, ring, ball, rock, horn, rbox, prof, bodyMaterial, lookUniforms, GLSL_NOISE } from './sculpt.js';
-import { CHARS, MOVE, CELL, WALL_T } from '../core/config.js';
+import { VIGIL, CHARS, MOVE, CELL, WALL_T } from '../core/config.js';
 import { playerColor, isEnemy, throughWalls, playerById } from '../core/view.js';
 
 const { sin, cos, PI, min, max, abs, hypot } = Math;
@@ -144,12 +144,12 @@ export class Actors {
       r.root.visible = show; a.tag.sp.visible = false; if (!show) { r.dead && (r.dead += dt); continue; }
       r.root.position.set(p.x, p.y, p.z); r.root.rotation.y = p.yaw; r.setWeapon(p.weapon);
       a.vy = damp(a.vy, (p.y - a.py) / max(dt, 1e-3), 14, dt); a.py = p.y;
-      st.vx = p.alive ? p.vx : 0; st.vz = p.alive ? p.vz : 0; st.yaw = p.yaw; st.pitch = p.pitch; st.air = abs(a.vy) > 0.9; st.ads = p.ads; st.reloading = p.reloading; st.low = p.alive && p.low; st.slide = p.alive && p.slide;
+      st.vx = p.alive ? p.vx : 0; st.vz = p.alive ? p.vz : 0; st.yaw = p.yaw; st.pitch = p.pitch; st.air = abs(a.vy) > 0.9; st.ads = p.ads; st.reloading = p.reloading; st.low = p.alive && p.low; st.slide = p.alive && (p.slide || p.down > 0); // caído: sentado contra el suelo, aún dispara
       this.look(a, p, rel, acc, dt); a.born += dt; if (p.alive) r.u.uDis.value = a.born < 0.7 ? 1 - a.born / 0.7 : 0;
       r.update(st, dt);
       const thr = !mine && throughWalls(me, p); r.sil.visible = thr; if (thr) r.uS.uOp.value = 0.62 + 0.16 * sin(this.t * 6);
       if (p.alive && !(p.fx.invis > 0 && rel === 'enemy')) for (let i = 0; i < p.sigils; i++) ns = this.orbit(ns, p.x, p.y, p.z, i, p.sigils);
-      if (p.alive) { if (rel === 'team') this.tag(a, p.name, acc, p.hp, p.x, p.y, p.z, 0.95, false); else if (rel === 'enemy') { if (check && !(p.fx.invis > 0)) consider(p.id, a, p.x, p.y, p.z); this.tagEnemy(a, p.name, acc, p, dt); } }
+      if (p.alive) { if (rel === 'team') this.tag(a, p.name, p.down > 0 ? '#ff6a56' : acc, p.down > 0 ? Math.round(p.down / VIGIL.bleed * 100) : p.hp, p.x, p.y, p.z, 0.95, false); else if (rel === 'enemy') { if (check && !(p.fx.invis > 0)) consider(p.id, a, p.x, p.y, p.z); this.tagEnemy(a, p.name, acc, p, dt); } }
     }
 
     // --- entidades ---
