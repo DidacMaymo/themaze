@@ -4,7 +4,6 @@ import { CharRig } from './characters.js';
 import { Sculpt, mat, ring, ball, rock, horn, rbox, prof, bodyMaterial, lookUniforms, GLSL_NOISE } from './sculpt.js';
 import { CHARS, MOVE, CELL, WALL_T } from '../core/config.js';
 import { playerColor, isEnemy, throughWalls, playerById } from '../core/view.js';
-import { worldToCell, cellToWorld, inGrid } from '../core/maze.js';
 
 const { sin, cos, PI, min, max, abs, hypot } = Math;
 const smooth = (a, b, v) => { const t = max(0, min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -74,7 +73,7 @@ class Blight {
   }
   fill(e, world) {
     const key = e.id + ':' + world.shift; if (key === this.key) return; this.key = key;
-    const cells = [], R = Math.ceil(e.r / CELL), [cx, cy] = worldToCell(e.x, e.z), x0 = e.x, z0 = e.z;
+    const { worldToCell, cellToWorld, inGrid } = world.g, cells = [], R = Math.ceil(e.r / CELL), [cx, cy] = worldToCell(e.x, e.z), x0 = e.x, z0 = e.z;
     for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { if (!inGrid(cx + i, cy + j)) continue; const d = world.pathDist(cellToWorld(cx + i, cy + j), e); if (d <= e.r + CELL) cells.push(i, j, d); }
     const half = CELL / 2 - WALL_T / 2 - 0.15, C = cellToWorld(cx, cy); let n = 0;
     for (let t = 0; t < BLIGHT * 6 && n < BLIGHT; t++) {
@@ -145,7 +144,7 @@ export class Actors {
       r.root.visible = show; a.tag.sp.visible = false; if (!show) { r.dead && (r.dead += dt); continue; }
       r.root.position.set(p.x, p.y, p.z); r.root.rotation.y = p.yaw; r.setWeapon(p.weapon);
       a.vy = damp(a.vy, (p.y - a.py) / max(dt, 1e-3), 14, dt); a.py = p.y;
-      st.vx = p.alive ? p.vx : 0; st.vz = p.alive ? p.vz : 0; st.yaw = p.yaw; st.pitch = p.pitch; st.air = abs(a.vy) > 0.9; st.ads = p.ads; st.reloading = p.reloading;
+      st.vx = p.alive ? p.vx : 0; st.vz = p.alive ? p.vz : 0; st.yaw = p.yaw; st.pitch = p.pitch; st.air = abs(a.vy) > 0.9; st.ads = p.ads; st.reloading = p.reloading; st.low = p.alive && p.low; st.slide = p.alive && p.slide;
       this.look(a, p, rel, acc, dt); a.born += dt; if (p.alive) r.u.uDis.value = a.born < 0.7 ? 1 - a.born / 0.7 : 0;
       r.update(st, dt);
       const thr = !mine && throughWalls(me, p); r.sil.visible = thr; if (thr) r.uS.uOp.value = 0.62 + 0.16 * sin(this.t * 6);
@@ -158,7 +157,7 @@ export class Actors {
       const o = playerById(S, e.owner); if (!o) continue; const foe = isEnemy(me, o), acc = playerColor(S, o);
       if (e.kind === 'decoy') {
         const a = this.actor(e.id, o.char), r = a.rig, u = r.u; a.seen = this.frame; r.root.position.set(e.x, e.y || 0, e.z); r.root.rotation.y = e.yaw; r.setWeapon(e.w || 'pulse');
-        st.vx = -sin(e.yaw) * MOVE.speed; st.vz = -cos(e.yaw) * MOVE.speed; st.yaw = e.yaw; st.pitch = 0; st.air = st.ads = st.reloading = false;
+        st.vx = -sin(e.yaw) * MOVE.speed; st.vz = -cos(e.yaw) * MOVE.speed; st.yaw = e.yaw; st.pitch = 0; st.air = st.ads = st.reloading = st.low = st.slide = false;
         u.uAcc.value.set(acc); u.uFill.value = 2; u.uRim.value = foe ? 1.15 : 0.45; u.uGlow.value = 1; u.uDis.value = 0; r.sil.visible = false; r.setVeil(false);
         // guiño solo para el dueño y su equipo: interferencia
         if (foe) u.uAura.value = 0; else { u.uAuraC.value.set(CHARS.nox.color); u.uAura.value = 0.35; u.uDis.value = 0.2 + 0.05 * sin(this.t * 23); }

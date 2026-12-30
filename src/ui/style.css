@@ -80,9 +80,9 @@ input[type=checkbox]::after { content: ''; position: absolute; inset: .2rem auto
 .lobby > * { position: relative; }
 .lob-top { grid-row: 1; grid-column: 1 / 4; display: flex; align-items: center; gap: 1.6rem; z-index: 1; } .lob-logo { width: 9rem; } .room { display: flex; align-items: center; gap: .8rem; margin-right: auto; margin-left: 2.2rem; }
 .room-code { font: 900 2.3rem/1 'Big Shoulders Display'; letter-spacing: .14em; color: var(--gold); user-select: text; }
-.lob-left { grid-row: 2; grid-column: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.2rem; z-index: 1; }
+.lob-left { grid-row: 2; grid-column: 1; display: flex; flex-direction: column; justify-content: center; gap: .9rem; z-index: 1; }
 .seats { display: grid; gap: .4rem; }
-.seat { display: flex; align-items: center; gap: .7rem; height: 3.7rem; padding-right: .7rem; background: var(--slab); clip-path: var(--cut); }
+.seat { display: flex; align-items: center; gap: .7rem; height: 3.35rem; padding-right: .7rem; background: var(--slab); clip-path: var(--cut); }
 .seat.empty { background: rgba(38,32,26,.55); } .seat.me { background: var(--slab2); }
 .seat-emblem { width: 3.4rem; height: 100%; display: grid; place-items: center; font-size: 2rem; background: var(--c); color: var(--ink); flex: none; } .seat.empty .seat-emblem { width: .6rem; opacity: .6; }
 .seat-txt { flex: 1; min-width: 0; display: grid; } .seat-name { font-weight: 800; font-size: 1.2rem; line-height: 1.15; } .seat-sub { color: var(--dim); font-size: .92rem; } .seat-name, .seat-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -90,7 +90,7 @@ input[type=checkbox]::after { content: ''; position: absolute; inset: .2rem auto
 .seat-state { width: 1.5rem; height: 1.5rem; border: .15rem solid var(--line); display: grid; place-items: center; font-size: 1rem; flex: none; } .seat-state.ok { background: var(--good); border-color: var(--good); color: var(--ink); }
 .mini { padding: .4rem; color: var(--dim); font-size: .9rem; font-weight: 700; } .mini:hover { color: var(--bone); background: var(--line); } .mini.team { color: var(--c); border: .1rem solid var(--c); padding: .2rem .45rem; }
 .seat-add { flex: 1; height: 100%; text-align: left; font-weight: 700; padding-left: .4rem; color: var(--bone); } .seat-add::before { content: '+'; margin-right: .5rem; color: var(--gold); } .seat-add:hover { color: var(--gold); }
-.rules { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .9rem 0; } .rule:first-child { width: 100%; } .rule { display: grid; gap: .25rem; justify-items: start; } .rule-val { font-weight: 800; font-size: 1.15rem; }
+.rules { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .7rem 0; } .rule:nth-child(-n + 2) { width: 100%; } .rule { display: grid; gap: .25rem; justify-items: start; } .rule-desc { color: var(--dim); font-size: .95rem; line-height: 1.25; } .how > .seg { margin-bottom: 1.2rem; } .rule-val { font-weight: 800; font-size: 1.15rem; }
 .stage { grid-row: 1 / 3; grid-column: 2; width: 100%; height: 100%; min-height: 0; display: block; }
 .detail { grid-row: 2; grid-column: 3; align-self: center; z-index: 1; }
 .d-role { display: inline-block; background: var(--c); color: var(--ink); font-weight: 800; padding: .1rem .6rem; } .detail h2 { font-size: 5rem; color: var(--bone); margin: .3rem 0 0; } .d-title { font-size: 1.35rem; font-weight: 700; color: var(--c); } .d-lore { color: var(--dim); font-size: 1.08rem; margin: .5rem 0 1.1rem; }

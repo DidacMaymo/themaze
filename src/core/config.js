@@ -13,6 +13,14 @@ export const MOVE = {
   speed: 6.0, walk: 3.1, ads: 3.6, accel: 60, airAccel: 14, friction: 11,
   jump: 6.4, gravity: 18, radius: 0.4, height: 1.8, eye: 1.62, head: 1.42, // y a partir de la cual cuenta cabeza
   step: 0.45,
+  // Esprintar, deslizar y saltar de pared en pared
+  sprint: 8.4, vMax: 12.5,
+  slideStart: 5, slideBoost: 2.6, slideMax: 11.5, slideDrag: 5, slideEnd: 3.4, slideTurn: 1.8, slideCd: 1.8, // el impulso no se repite hasta pasado slideCd
+  airTurn: 2.6, airDrag: 0.7,    // en el aire se conserva la inercia y se puede girar (rad/s)
+  wallReach: 0.25, wallPush: 5.2, wallUp: 6.4, wallMax: 3,
+  wallTop: 2.6,                  // altura máxima de los pies con saltos de pared: nunca se ve ni se pasa por encima de un muro
+  lowH: 1.2, eyeLow: 0.98,       // agachado o deslizando
+  sprintLock: 0.3,               // s sin esprintar tras disparar
 };
 
 export const RULES = {
@@ -37,7 +45,7 @@ export const WEAPONS = {
   pulse:   { name: 'Pulso',   type: 'Pistola',       price: 0,    dmg: 23, pellets: 1, rpm: 380, mag: 12, reload: 1.3, auto: false, spread: 0.010, ads: 0.004, recoil: 0.012, head: 1.7, near: 14, far: 32, minMul: 0.65, zoom: 1.2, move: 1 },
   wasp:    { name: 'Avispa',  type: 'Subfusil',      price: 1100, dmg: 18, pellets: 1, rpm: 820, mag: 30, reload: 1.8, auto: true,  spread: 0.026, ads: 0.016, recoil: 0.007, head: 1.5, near: 10, far: 26, minMul: 0.5,  zoom: 1.2, move: 1 },
   thunder: { name: 'Trueno',  type: 'Escopeta',      price: 1300, dmg: 15, pellets: 8, rpm: 75,  mag: 6,  reload: 2.3, auto: false, spread: 0.060, ads: 0.048, recoil: 0.045, head: 1.25, near: 6,  far: 16, minMul: 0.2,  zoom: 1.1, move: 0.98 },
-  reaper:  { name: 'Segador', type: 'Rifle',         price: 2600, dmg: 26, pellets: 1, rpm: 500, mag: 25, reload: 2.2, auto: true,  spread: 0.018, ads: 0.005, recoil: 0.013, head: 1.7, near: 22, far: 48, minMul: 0.75, zoom: 1.45, move: 0.95 },
+  reaper:  { name: 'Segador', type: 'Rifle',         price: 2900, dmg: 26, pellets: 1, rpm: 500, mag: 25, reload: 2.2, auto: true,  spread: 0.018, ads: 0.005, recoil: 0.013, head: 1.7, near: 22, far: 48, minMul: 0.75, zoom: 1.45, move: 0.95 },
   needle:  { name: 'Aguja',   type: 'Francotirador', price: 2700, dmg: 110, pellets: 1, rpm: 48,  mag: 4,  reload: 2.8, auto: false, spread: 0.070, ads: 0.0006, recoil: 0.06, head: 2,   near: 60, far: 90, minMul: 0.9,  zoom: 3.2, move: 0.9, scope: true },
 };
 export const MELEE = { dmg: 55, range: 2.3, cd: 0.8 };
@@ -70,7 +78,7 @@ export const CHARS = {
   iria: {
     name: 'Iria', title: 'La oráculo', role: 'Información', color: '#4cc9f0', difficulty: 1,
     lore: 'Oye el eco de los pasos antes de que se den.',
-    q:   { name: 'Eco', cd: 14, desc: 'Onda que revela a los rivales en 28 m, a través de muros, durante 4 s.', radius: 28, dur: 4 },
+    q:   { name: 'Eco', cd: 12, desc: 'Onda que revela a los rivales en 28 m, a través de muros, durante 4 s.', radius: 28, dur: 4 },
     ult: { name: 'Omnisciencia', cost: 80, dur: 9, desc: 'Durante 9 s ves a todos a través de los muros y el camino más corto a tu objetivo.' },
   },
   kite: {
@@ -93,3 +101,23 @@ export const CHARS = {
   },
 };
 export const CHAR_IDS = Object.keys(CHARS);
+
+// ---------- Modos ----------
+export const GAMES = {
+  classic: { name: 'Sigilos', desc: 'Reúne 3 sigilos y escapa por la puerta.' },
+  maze: { name: 'Super Maze', desc: 'Una salida, monstruos y muros que se mueven.' },
+};
+/** Super Maze: `rules` sustituye a RULES; el resto son el laberinto, las trampas y las criaturas. */
+export const MAZE = {
+  rules: { shiftEvery: 45, respawn: 4, protect: 2.5, firstBuyTime: 25, buyTime: 15, roundEndTime: 9, collapseAt: 300, collapseEvery: 9999, hardCap: 600, need: 0, needTeams: 0, pickupEvery: 35, startMoney: 1600, roundMoney: 1800 },
+  wins: 2, exitRadius: 2.2,
+  n: 29, braid: 0.5, swaps: 56, minPath: 32,
+  spikes: 34, saws: 15,
+  spikeEvery: 3.4, spikeUp: 0.9, spikeWarn: 0.5, spikeDmg: 35, sawDmg: 40, sawSpeed: 1.5, hazardCd: 0.9,
+  iriaThread: 4,                 // s de hilo hacia la salida con Omnisciencia
+};
+export const MOBS = {
+  goblin: { name: 'Duende', hp: 45, r: 0.42, h: 1.25, speed: 6.4, dmg: 12, range: 1.5, windup: 0.38, cd: 1.1, sight: 40, money: 40, ult: 3, min: 6, max: 14, growEvery: 30, respawn: 8 },
+  boss: { name: 'Minotauro', hp: 600, r: 0.95, h: 2.9, speed: 5.4, dmg: 35, range: 2.7, windup: 0.6, cd: 1.5, sight: 17, leash: 32, money: 800, ult: 30, respawn: 90, thread: 20,
+    charge: { min: 5.5, max: 20, windup: 0.95, speed: 15, dist: 24, dmg: 55, cd: 6, stun: 2.2, stunMul: 1.5, push: 11, lift: 5 } },
+};

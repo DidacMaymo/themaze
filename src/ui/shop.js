@@ -59,7 +59,9 @@ export function createShop(ctx) {
     V = v;
     const { S, me } = V, ok = canBuy(V);
     setText(cash, money(me.money));
-    setText(timerLbl, S.phase === 'buy' ? 'Se abre la bóveda en' : !me.alive ? 'Vuelves en' : ok ? 'Bóveda abierta' : 'Solo en una bóveda');
+    const mz = S.game === 'maze';
+    setText(timerLbl, S.phase === 'buy' ? (mz ? 'Se abre el Claro en' : 'Se abre la bóveda en') : !me.alive ? 'Vuelves en' : ok ? (mz ? 'Estás en el Claro' : 'Bóveda abierta') : mz ? 'Solo en el Claro' : 'Solo en una bóveda');
+    for (const id of ['map', 'compass']) show(cells.get(id).el, !mz); // en el Super Maze perderse es el juego
     setText(timer, S.phase === 'buy' ? mmss(S.left) : !me.alive ? mmss(me.respawnIn) : '');
     setClass(timer, 'hot', S.phase === 'buy' && S.left <= 5);
     const s = [me.money, me.primary, me.armor, me.items.medkit, me.items.nade, me.items.map, me.items.compass, S.phase, ok].join();

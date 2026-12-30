@@ -1,5 +1,5 @@
 // Portada, cómo se juega, ajustes y pausa.
-import { RULES } from '../core/config.js';
+import { RULES, MAZE, MOBS, GAMES } from '../core/config.js';
 import { h, setText, setAttr, show, key, dec2 } from './dom.js';
 import { logo } from './icons.js';
 
@@ -73,6 +73,22 @@ const DIAGRAMS = [
   // extracción
   `<path d="M30 74V10h100v64" ${W}/><path d="M80 22a20 20 0 1 1-19 14" fill="none" stroke="#e2b04a" stroke-width="7"/><path d="M73 35h14v14H73z" fill="#35d0ba"/><path d="M104 62h13v13h-13z" fill="#ff5470"/>`,
 ];
+const MAZE_DIAGRAMS = [
+  // una salida
+  `<path d="M10 74V10h140v28M150 60v14H10M38 10v38M66 74V38h28M94 10v14M122 74V34" ${W}/><path d="M22 62V24M22 62h30V24h28v0" fill="none" stroke="#35d0ba" stroke-width="3" stroke-dasharray="6 5"/><path d="M142 38h16v22h-16z" fill="#e2b04a"/>`,
+  // muros que cambian
+  `<path d="M10 14h54M96 14h54M10 70h140" ${W}/><path d="M64 14v56" stroke="#e2b04a" stroke-width="6"/><path d="M96 14v56" stroke="#e2b04a" stroke-width="3" stroke-dasharray="6 6"/><path d="M72 42h14M80 35l8 7-8 7" fill="none" stroke="#ece3d0" stroke-width="3"/>`,
+  // duendes y trampas
+  `<path d="M8 12h144M8 74h144" ${W}/><path d="M28 34l14 5h16l14-5-9 16c-2 9-7 13-13 13s-11-4-13-13z" fill="#b9d63c"/><path d="M96 70l5-26 5 26zM110 70l5-32 5 32zM124 70l5-26 5 26z" fill="#ece3d0"/>`,
+  // minotauro
+  `<path d="M52 12c0 14 6 18 16 18h24c10 0 16-4 16-18 8 20 0 30-14 32l-5 18-7 10H78l-7-10-5-18C52 42 44 32 52 12z" fill="#ff5a45"/><path d="M8 74h40M112 74h40" stroke="#e2b04a" stroke-width="3" stroke-dasharray="7 5"/>`,
+];
+const MAZE_STEPS = [
+  ['Solo hay una salida', 'Todos salís del Claro, en el centro. Quien toca primero el portal gana la ronda.'],
+  [`Cada ${MAZE.rules.shiftEvery} s todo cambia`, 'Unos muros se hunden y otros se alzan. El camino de antes ya no sirve.'],
+  ['Duendes y trampas', 'Los duendes salen cada vez más. Los pinchos avisan; las sierras no paran. Salta o deslízate.'],
+  ['Minotauros', `Duermen en su guarida. Haz que se estampen contra un muro. Matar a uno te cura y te enseña la salida ${MOBS.boss.thread} s.`],
+];
 const STEPS = [
   ['Compra', 'Empiezas encerrado en tu bóveda. Gasta tus óbolos: las armas duran una ronda.'],
   [`Reúne ${RULES.need} sigilos`, `Hay ${RULES.sigilsTotal}. No llegan para dos: si te adelantan, róbalos. Quien muere los suelta todos.`],
@@ -80,15 +96,20 @@ const STEPS = [
   [`Aguanta ${RULES.extractTime} segundos`, 'Quédate en la sala de la puerta. Un rival dentro bloquea la huida.'],
 ];
 const CONTROLS = [
-  [['W', 'A', 'S', 'D'], 'Moverse'], [['Espacio'], 'Saltar'], [['Mayús'], 'Caminar en silencio'],
+  [['W', 'A', 'S', 'D'], 'Moverse'], [['Mayús'], 'Esprintar'], [['C'], 'Agacharse sin ruido'], [['C'], 'Corriendo: deslizarse'], [['Espacio'], 'Saltar'], [['Espacio'], 'Junto a un muro: rebotar'],
   [['Clic izq.'], 'Disparar'], [['Clic der.'], 'Apuntar'], [['R'], 'Recargar'], [['1', '2'], 'Cambiar de arma'], [['V'], 'Cuerpo a cuerpo'],
   [['Q'], 'Habilidad'], [['X'], 'Definitiva'], [['4'], 'Vial de vida'], [['G'], 'Orbe volátil'],
   [['B'], 'Tienda'], [['M'], 'Mapa grande'], [['Tab'], 'Marcador'],
 ];
-export const howContent = () => h('div', { class: 'how' },
-  h('ol', { class: 'steps' }, STEPS.map(([t, d], i) => h('li', {}, h('div', { html: `<svg viewBox="0 0 160 84" aria-hidden="true">${DIAGRAMS[i]}</svg>` }), h('h3', {}, t), h('p', {}, d)))),
-  h('p', { class: 'how-shift' }, h('b', {}, `Cada ${RULES.shiftEvery} s el laberinto se mueve.`), ` Unos muros se hunden y otros se alzan; el reloj de arriba te avisa ${RULES.shiftWarn} s antes. En el minuto ${Math.floor(RULES.collapseAt / 60)}:${RULES.collapseAt % 60} empieza el Colapso: cada vez hacen falta menos sigilos.`),
-  h('dl', { class: 'controls' }, CONTROLS.map(([k, t]) => h('div', {}, h('dt', {}, k.map(key)), h('dd', {}, t)))));
+const steps = (list, pics) => h('ol', { class: 'steps' }, list.map(([t, d], i) => h('li', {}, h('div', { html: `<svg viewBox="0 0 160 84" aria-hidden="true">${pics[i]}</svg>` }), h('h3', {}, t), h('p', {}, d))));
+export function howContent(ctx, game = 'classic') {
+  const classic = h('div', {}, steps(STEPS, DIAGRAMS), classicNote());
+  const maze = h('div', {}, steps(MAZE_STEPS, MAZE_DIAGRAMS), h('p', { class: 'how-shift' }, h('b', {}, 'Al morir vuelves al Claro.'), ` Allí nadie puede herirte y está la tienda. Si a los ${Math.floor(MAZE.rules.collapseAt / 60)} minutos nadie ha salido, la salida se revela a todos.`));
+  let now = game; const draw = () => { show(classic, now !== 'maze'); show(maze, now === 'maze'); }; draw();
+  return h('div', { class: 'how' }, ctx.segmented(Object.entries(GAMES).map(([k, g]) => [k, g.name]), () => now, (v) => { now = v; draw(); }).el, classic, maze, controls());
+}
+const classicNote = () => h('p', { class: 'how-shift' }, h('b', {}, `Cada ${RULES.shiftEvery} s el laberinto se mueve.`), ` Unos muros se hunden y otros se alzan; el reloj de arriba te avisa ${RULES.shiftWarn} s antes. En el minuto ${Math.floor(RULES.collapseAt / 60)}:${RULES.collapseAt % 60} empieza el Colapso: cada vez hacen falta menos sigilos.`);
+const controls = () => h('dl', { class: 'controls' }, CONTROLS.map(([k, t]) => h('div', {}, h('dt', {}, k.map(key)), h('dd', {}, t))));
 
 // ---------- ajustes ----------
 export function settingsContent(ctx) {
@@ -114,7 +135,7 @@ export function settingsContent(ctx) {
       h('div', { class: 'set-row' }, h('span', { id: 's-q' }, 'Calidad gráfica'),
         ctx.segmented([['low', 'Baja'], ['medium', 'Media'], ['high', 'Alta']], () => ctx.settings.quality, (v) => ctx.save({ quality: v }), 's-q').el),
       range('fov', 'Campo de visión', 70, 110, 1, (v) => v + '°'), toggle('shake', 'Temblor de cámara')),
-    h('fieldset', {}, h('legend', {}, 'Partida'), h('div', { class: 'set-row' }, h('label', { for: 's-name' }, 'Nombre'), name), toggle('minimapRotate', 'El minimapa gira contigo')));
+    h('fieldset', {}, h('legend', {}, 'Partida'), h('div', { class: 'set-row' }, h('label', { for: 's-name' }, 'Nombre'), name), toggle('autoSprint', 'Esprintar siempre (Mayús para andar)'), toggle('minimapRotate', 'El minimapa gira contigo')));
 }
 
 export function createPause(ctx) {

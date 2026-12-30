@@ -1,6 +1,6 @@
 // Mundo físico: colisiones, rayos, línea de visión y rutas. Lo usan jugador local, bots, host y simulaciones.
-import { N, CELL, WALL_T, WALL_H, HALF, MOVE } from './config.js';
-import { edgeId, edgeWorld, isClosed, worldToCell, distField, idx, inGrid, DIRS, edgeBetween, cellToWorld, EDGE_COUNT } from './maze.js';
+import { CELL, WALL_T, WALL_H, MOVE } from './config.js';
+import { isClosed, distField, DIRS } from './maze.js';
 
 export const dirFrom = (yaw, pitch = 0) => ({ x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) });
 export const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
@@ -10,6 +10,8 @@ export const dist2d = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export class World {
   constructor(maze) {
     this.maze = maze;
+    const { N, EDGE_COUNT, edgeWorld, idx, worldToCell } = this.g = maze.g; // rejilla de este laberinto
+    this.half = this.g.HALF;
     this.shift = 0;
     this.locked = false;           // fase de compra: bóvedas cerradas
     this.walls = [];               // muros de Brann: {id, x, z, w, d, h}
@@ -33,6 +35,7 @@ export class World {
 
   /** Cajas sólidas alrededor de una celda. */
   boxesNear(cx, cy, out = []) {
+    const { N, edgeId, inGrid, idx } = this.g;
     for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) {
       if (x < 0 || y < 0 || x > N || y > N) continue;
       if (x < N) { const e = edgeId(0, x, y); if (this.edgeClosed(e)) out.push(this.boxes[e]); }
@@ -49,7 +52,7 @@ export class World {
     if (!ghost) {
       for (let it = 0; it < 3; it++) {
         let any = false;
-        const [cx, cy] = worldToCell(p.x, p.z);
+        const [cx, cy] = this.g.worldToCell(p.x, p.z);
         for (const b of this.boxesNear(cx, cy)) {
           if ((p.y || 0) >= b.h - MOVE.step) continue; // por encima
           const dx = p.x - b.x, dz = p.z - b.z, hx = b.w / 2, hz = b.d / 2;
@@ -67,14 +70,14 @@ export class World {
         if (!any) break;
       }
     }
-    const lim = HALF - WALL_T / 2 - r;
+    const lim = this.half - WALL_T / 2 - r;
     p.x = Math.max(-lim, Math.min(lim, p.x)); p.z = Math.max(-lim, Math.min(lim, p.z));
     return touched;
   }
 
   floorAt(p, r = MOVE.radius) {
     let f = 0;
-    const [cx, cy] = worldToCell(p.x, p.z);
+    const [cx, cy] = this.g.worldToCell(p.x, p.z);
     for (const b of this.boxesNear(cx, cy)) {
       if (b.h > WALL_H - 1 || p.y < b.h - MOVE.step) continue;
       if (Math.abs(p.x - b.x) < b.w / 2 + r * 0.6 && Math.abs(p.z - b.z) < b.d / 2 + r * 0.6) f = Math.max(f, b.h);
@@ -84,6 +87,7 @@ export class World {
 
   /** Rayo contra muros, props y suelo. d normalizado. Devuelve {t, box, nx, ny, nz}. */
   raycast(o, d, max = 120) {
+    const { N, worldToCell, cellToWorld, inGrid, edgeId, idx } = this.g;
     let best = { t: max, box: null, nx: 0, ny: 0, nz: 0 };
     if (d.y < -1e-5) { const t = -o.y / d.y; if (t >= 0 && t < best.t) best = { t, box: 'floor', nx: 0, ny: 1, nz: 0 }; }
     const test = (b) => {
@@ -126,7 +130,7 @@ export class World {
 
   // --- Rutas ---
   field(x, z) {
-    const c = idx(...worldToCell(x, z)), key = c * 2 + (this.shift % 2);
+    const c = this.g.idx(...this.g.worldToCell(x, z)), key = c * 2 + (this.shift % 2);
     if (!this.fields.has(key)) {
       if (this.fields.size > 400) this.fields.clear();
       this.fields.set(key, distField(this.maze, c, this.shift));
@@ -134,10 +138,10 @@ export class World {
     return this.fields.get(key);
   }
   /** Distancia por pasillos, en metros aproximados. */
-  pathDist(a, b) { return this.field(b.x, b.z)[idx(...worldToCell(a.x, a.z))] * CELL; }
+  pathDist(a, b) { return this.field(b.x, b.z)[this.g.idx(...this.g.worldToCell(a.x, a.z))] * CELL; }
   /** Puntos (centros de celda) desde a hasta b. */
   path(a, b, maxSteps = 200) {
-    const f = this.field(b.x, b.z), out = [];
+    const { worldToCell, cellToWorld, inGrid, idx, edgeBetween } = this.g, f = this.field(b.x, b.z), out = [];
     let [x, y] = worldToCell(a.x, a.z), d = f[idx(x, y)];
     while (d > 0 && out.length < maxSteps) {
       let go = null;
@@ -151,7 +155,11 @@ export class World {
     out.push({ x: b.x, z: b.z });
     return out;
   }
-  roomAt(x, z) { return this.maze.room[idx(...worldToCell(x, z))]; }
+  roomAt(x, z) { return this.maze.room[this.g.idx(...this.g.worldToCell(x, z))]; }
+  /** Donde se compra: las bóvedas o, en Super Maze, el Claro. */
+  isShop(x, z) { const r = this.roomAt(x, z); return !!r && (this.maze.game === 'maze' ? r === 'heart' : r.startsWith('vault')); }
+  /** Zona sin daño: solo el Claro de Super Maze. */
+  isSafe(x, z) { return this.maze.game === 'maze' && this.roomAt(x, z) === 'heart'; }
 
   /** Umbral (Vesper): punto al otro lado del muro que miras, o null. */
   phaseTarget(p, yaw, reach, depth) {
@@ -159,7 +167,7 @@ export class World {
     if (!hit.box) return null;
     for (let t = hit.t + 0.5; t < hit.t + depth; t += 0.2) {
       const q = { x: p.x + d.x * t, y: 0, z: p.z + d.z * t }, r = { ...q };
-      if (Math.abs(q.x) > HALF - 0.7 || Math.abs(q.z) > HALF - 0.7) return null;
+      if (Math.abs(q.x) > this.half - 0.7 || Math.abs(q.z) > this.half - 0.7) return null;
       this.resolve(r);
       if (Math.hypot(r.x - q.x, r.z - q.z) < 0.05) return r;
     }
@@ -172,7 +180,7 @@ export class World {
     const hit = this.raycast({ x: p.x, y: 1, z: p.z }, alongX ? { x: Math.sign(d.x), y: 0, z: 0 } : { x: 0, y: 0, z: Math.sign(d.z) }, dist);
     const t = Math.max(1.1, Math.min(dist, hit.t - 0.3));
     const x = p.x + (alongX ? Math.sign(d.x) * t : 0), z = p.z + (alongX ? 0 : Math.sign(d.z) * t);
-    const [cx, cy] = worldToCell(x, z), c = cellToWorld(cx, cy);
+    const c = this.g.cellToWorld(...this.g.worldToCell(x, z));
     return alongX ? { x, z: c.z, w: 0.6, d: CELL, h: 3.6 } : { x: c.x, z, w: CELL, d: 0.6, h: 3.6 };
   }
 }

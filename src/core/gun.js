@@ -18,9 +18,9 @@ export class Gun {
   reload() { if (this.reloading > 0 || this.ammo >= this.w.mag) return false; this.reloading = this.w.reload; return true; }
   canFire() { return this.cd <= 0 && this.reloading <= 0 && this.ammo > 0; }
   /** Dispersión actual en radianes. */
-  spread(ads, speed, onGround = true) {
+  spread(ads, speed, onGround = true, low = false) {
     const base = ads ? this.w.ads : this.w.spread;
-    return base * (1 + this.bloom * (ads ? 0.6 : 1)) + (speed > 3.6 && !this.w.scope ? 0.012 : 0) + (onGround ? 0 : 0.04);
+    return base * (low && speed < 3.6 ? 0.85 : 1) * (1 + this.bloom * (ads ? 0.6 : 1)) + (speed > 3.6 && !this.w.scope ? 0.012 : 0) + (onGround ? 0 : 0.04);
   }
   /** Dispara. Devuelve direcciones de los perdigones. */
   fire(yaw, pitch, spread, rand = Math.random) {
@@ -35,16 +35,16 @@ export class Gun {
 }
 
 /** Rayo contra un cilindro vertical (cuerpo). Devuelve {t, head} o null. */
-export function rayBody(o, d, p, r = 0.42, h = MOVE.height) {
+export function rayBody(o, d, p, r = 0.42, h = 0) {
   const ox = o.x - p.x, oz = o.z - p.z, a = d.x * d.x + d.z * d.z;
   if (a < 1e-9) return null;
   const b = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, q = b * b - a * c;
   if (q < 0) return null;
   const t = (-b - Math.sqrt(q)) / a;
   if (t < 0) return null;
-  const y = o.y + d.y * t - (p.y || 0);
-  if (y < 0 || y > h) return null;
-  if (y > MOVE.head) { // cabeza: más estrecha que el cuerpo
+  const y = (o.y + d.y * t - (p.y || 0)) * (p.low ? MOVE.height / MOVE.lowH : 1); // agachado, el cuerpo entero cabe en lowH
+  if (y < 0 || y > (h || MOVE.height)) return null;
+  if (!h && y > MOVE.head) { // cabeza: más estrecha que el cuerpo
     const near = -b / a, px = ox + d.x * near, pz = oz + d.z * near;
     return Math.hypot(px, pz) <= 0.24 ? { t, head: true } : null;
   }
@@ -63,7 +63,7 @@ export function resolveShot(world, o, dirs, targets, range = 120) {
     let t = w.t, best = null;
     for (const p of targets) {
       const h = rayBody(o, d, p, p.r, p.h);
-      if (h && h.t < t) { t = h.t; best = { id: p.id, head: h.head && !p.h }; }
+      if (h && h.t < t) { t = h.t; best = { id: p.id, head: h.head }; }
     }
     if (!best && w.box?.id) best = { id: w.box.id, head: false };
     if (best) {

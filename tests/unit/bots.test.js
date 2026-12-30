@@ -37,7 +37,7 @@ describe('bots', () => {
     const r = play(seed, o); runs.push(r);
     expect(r.m.phase).toBe('matchEnd');
     expect(r.stuck).toBeLessThan(8);
-    expect(r.jump).toBeLessThan(CHARS.kite.q.dist / CHARS.kite.q.time * DT + MOVE.speed * DT + 0.8); // nadie se teletransporta
+    expect(r.jump).toBeLessThan(CHARS.kite.q.dist / CHARS.kite.q.time * DT + MOVE.vMax * DT + 0.8); // nadie se teletransporta
     expect(r.ff).toBe(0);
   }, 60000);
   it('todas las habilidades se usan y se compra variado', () => {

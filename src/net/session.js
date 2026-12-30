@@ -6,7 +6,7 @@ import { diff, patch } from './delta.js';
 import { Match } from '../core/match.js';
 import { BotBrain } from '../core/bots.js';
 import { makeRng } from '../core/rng.js';
-import { CHAR_IDS, MAX_PLAYERS, TICK, NET_HZ } from '../core/config.js';
+import { CHAR_IDS, MAX_PLAYERS, TICK, NET_HZ, GAMES, MAZE } from '../core/config.js';
 
 const BOT_NAMES = ['Ícaro', 'Dédalo', 'Ariadna', 'Teseo', 'Minos', 'Pasífae'];
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -26,7 +26,7 @@ export class Session {
   host(name, { offline = false } = {}) {
     this.isHost = true; this.offline = offline;
     this.peers = new Map(); // peerId -> cid
-    this.L = { code: offline ? null : newCode(), hostId: this.id, mode: 'ffa', wins: 3, playing: false, players: [this.seat(this.id, clean(name))] };
+    this.L = { code: offline ? null : newCode(), hostId: this.id, game: 'classic', mode: 'ffa', wins: 3, playing: false, players: [this.seat(this.id, clean(name))] };
     if (!offline) {
       this.net = openRoom(this.L.code, {
         hi: (m, peer) => this.onHi(m, peer),
@@ -115,6 +115,7 @@ export class Session {
       case 'ready': p.ready = !!m.v && !!p.char; break;
       case 'team': if ((host || q === p) && q && (m.v === 0 || m.v === 1)) q.team = m.v; break;
       case 'mode': if (host && ['ffa', 'teams'].includes(m.v)) L.mode = m.v; break;
+      case 'game': if (host && Object.hasOwn(GAMES, m.v) && m.v !== L.game) { L.game = m.v; L.wins = m.v === 'maze' ? MAZE.wins : 3; } break; // cada juego tiene su duración natural
       case 'wins': if (host) L.wins = Math.max(1, Math.min(5, m.v | 0)); break;
       case 'bot': if (host && L.players.length < MAX_PLAYERS) {
         const n = BOT_NAMES.filter((b) => !L.players.some((o) => o.name === b));
@@ -142,7 +143,7 @@ export class Session {
     if (why) { this.cb.toast?.(why); return; }
     const free = CHAR_IDS.filter((c) => !this.L.players.some((p) => p.char === c)).sort(() => Math.random() - 0.5);
     this.match = new Match({
-      seed: Math.floor(Math.random() * 2 ** 31), mode: this.L.mode, wins: this.L.wins,
+      seed: Math.floor(Math.random() * 2 ** 31), game: this.L.game, mode: this.L.mode, wins: this.L.wins,
       players: this.L.players.map((p) => ({ id: p.id, name: p.name, char: p.char || free.pop(), team: p.team, bot: p.bot, skill: p.skill })),
     });
     this.brains = new Map();

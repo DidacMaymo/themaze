@@ -6,15 +6,18 @@ FPS de escape para 4 en el navegador. Un laberinto que se mueve, cinco sigilos y
 
 1. Uno pulsa **Crear sala** y comparte el enlace.
 2. Cada uno elige un personaje distinto. Si faltan amigos, añade bots.
-3. Reúne **3 sigilos**, corre a la puerta y aguanta 10 segundos. Primero a 3 rondas.
+3. El anfitrión elige el juego:
+   - **Sigilos**: reúne 3 sigilos, corre a la puerta y aguanta 10 segundos. Primero a 3 rondas.
+   - **Super Maze**: un laberinto enorme con duendes, minotauros y trampas, y una sola salida. El primero que la toca gana. Primero a 2 rondas.
 
 | Tecla | | Tecla | |
 |---|---|---|---|
-| WASD, Espacio | Moverse, saltar | Q / X | Habilidad / definitiva |
+| WASD, Espacio | Moverse, saltar (en el aire y junto a un muro: rebotar) | Q / X | Habilidad / definitiva |
 | Clic / clic derecho | Disparar / apuntar | B | Tienda (en tu bóveda) |
-| Mayús | Andar sin ruido | G / 4 | Granada / vial de vida |
+| Mayús | Esprintar | G / 4 | Granada / vial de vida |
 | R, 1, 2, rueda | Recargar, cambiar de arma | V | Cuerpo a cuerpo |
-| M | Mapa grande | Tab | Marcador |
+| C | Agacharse sin ruido; a la carrera, deslizarse | Tab | Marcador |
+| M | Mapa grande | | |
 
 ## Desarrollo
 ```bash
@@ -22,7 +25,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # reglas, laberinto, física, bots
 npm run test:e2e   # navegadores reales con relay local
-npm run sim        # miles de rondas entre bots para equilibrar
+npm run sim        # miles de rondas entre bots para equilibrar (-- --game maze para el Super Maze)
 ```
 Cada push a `main` pasa los tests y se publica en GitHub Pages.
 

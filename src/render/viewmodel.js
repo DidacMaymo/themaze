@@ -56,7 +56,7 @@ export class ViewModel {
     this.fR.scale.set(0.76, 1, 0.76); this.fL.scale.set(0.76, 1, 0.76);
     this.meshes = [this.body, this.mag, this.fR, this.hR, this.fL, this.hL, this.oL, this.vial, this.orb];
     this.id = null; this.char = null; this.t = 0; this.bob = 0; this.spd = 0; this.sx = 0; this.sy = 0; this.ly = null; this.lp = 0; this.equip = 1; this.dip = 0; this.air = 0;
-    this.rz = 0; this.rv = 0; this.rp = 0; this.rpv = 0; this.rr = 0; this.rrv = 0; this.act = null; this.at = 0; this.low = 0; this._m = V3(); this.group.visible = false;
+    this.rz = 0; this.rv = 0; this.rp = 0; this.rpv = 0; this.rr = 0; this.rrv = 0; this.act = null; this.at = 0; this.low = 0; this.sl = 0; this.dash = 0; this._m = V3(); this.group.visible = false;
   }
   event(e, V) {
     const id = V.me?.id;
@@ -104,6 +104,9 @@ export class ViewModel {
     rx += b2 * 0.007 * bk + this.sy * (0.7 - 0.55 * ads) + this.rp * (1 - 0.6 * ads) + this.dip * 0.05 - this.air * 0.03; ry += b1 * 0.012 * bk + this.sx * (0.9 - 0.7 * ads); rz += b1 * 0.02 * bk + this.rr + this.sx * 1.1 * (1 - 0.8 * ads);
     rx -= this.equip * 0.95; G.y -= this.equip * 0.17; rz += this.equip * 0.35;
     rx -= this.low * 0.75; G.y -= this.low * 0.16; ry += this.low * 0.35; G.x += this.low * 0.03;
+    // --- deslizarse y esprintar ---
+    this.sl = damp(this.sl, L.slide ? 1 : 0, 12, dt); this.dash = damp(this.dash, L.sprint && L.onGround !== false && !this.act && !(L.gun.reloading > 0) && this.rz < 0.004 ? 1 : 0, 10, dt); const slk = this.sl * (1 - 0.8 * ads), dk = this.dash * hipK * (1 - this.sl);
+    rz += slk * 0.42 + dk * 0.1; G.x -= slk * 0.03; G.y += slk * 0.018 - dk * 0.035; rx -= dk * 0.24; ry += dk * 0.42; G.z += dk * 0.03;
     // --- recarga ---
     const R = L.gun, T = R.reload || WEAPONS[this.id].reload, p = R.reloading > 0 ? 1 - R.reloading / T : -1, vis = p >= 0; let magOut = 0, toMag = 0, rack = 0;
     if (vis) {

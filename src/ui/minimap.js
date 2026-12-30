@@ -1,23 +1,24 @@
 // Minimapa con niebla. El plano fijo se guarda en una capa y solo se rehace si cambia algo.
-import { N, CELL, WALL_T, HALF, RULES, TEAM_COLORS } from '../core/config.js';
-import { SHIFT_A, DIRS, idx, inGrid, edgeInfo, edgeBetween, isClosed, worldToCell, EDGE_COUNT } from '../core/maze.js';
+import { CELL, WALL_T, RULES, TEAM_COLORS } from '../core/config.js';
+import { SHIFT_A, DIRS, GRID, isClosed } from '../core/maze.js';
 import { knows, playerColor } from '../core/view.js';
 import { PATHS } from './icons.js';
 
-const CELLPX = 26, PAD = 8, LAYER = N * CELLPX + PAD * 2, K = CELLPX / CELL; // capa: px por metro
-const quad = (x, y) => (y < N / 2 ? (x < N / 2 ? 0 : 1) : (x < N / 2 ? 3 : 2));
+const CELLPX = 26, PAD = 8, K = CELLPX / CELL; // capa: px por metro
 const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
 const VIEW = 23; // metros del centro al borde
 
 export function createMinimap(canvas, big) {
-  const layer = document.createElement('canvas'); layer.width = layer.height = LAYER;
-  const lg = layer.getContext('2d');
-  let world = null, seen = new Uint8Array(N * N), dirty = true, sig = '', cell = -1, look = 0, acc = 1, marks = [], full = false;
-  const known = new Map(), decoys = new Map();
+  const layer = document.createElement('canvas'), lg = layer.getContext('2d');
+  let { N, HALF, EDGE_COUNT, idx, inGrid, edgeInfo, edgeBetween, worldToCell } = GRID, LAYER = 0;
+  const quad = (x, y) => (y < N / 2 ? (x < N / 2 ? 0 : 1) : (x < N / 2 ? 3 : 2));
+  let world = null, seen = null, dirty = true, sig = '', cell = -1, look = 0, acc = 1, marks = [], full = false;
+  const known = new Map(), decoys = new Map(), beasts = new Set();
 
   function reset(w) {
-    world = w; seen.fill(0); known.clear(); decoys.clear(); marks = []; dirty = true; cell = -1; full = false;
-    w.maze.room.forEach((r, i) => { if (r) seen[i] = 1; });
+    world = w; ({ N, HALF, EDGE_COUNT, idx, inGrid, edgeInfo, edgeBetween, worldToCell } = w.g);
+    LAYER = N * CELLPX + PAD * 2; layer.width = layer.height = LAYER; seen = new Uint8Array(N * N); beasts.clear(); known.clear(); decoys.clear(); marks = []; dirty = true; cell = -1; full = false;
+    w.maze.room.forEach((r, i) => { if (r && (w.maze.game !== 'maze' || r === 'heart')) seen[i] = 1; }); // en el Super Maze solo se conoce el Claro
   }
   /** Descubre lo que se ve en línea recta por los pasillos y un paso a cada lado. */
   function discover(me) {
@@ -37,10 +38,10 @@ export function createMinimap(canvas, big) {
     lg.setTransform(1, 0, 0, 1, 0, 0); lg.clearRect(0, 0, LAYER, LAYER); lg.translate(PAD, PAD);
     const { room, edges } = world.maze, vis = (x, y) => inGrid(x, y) && (full || seen[idx(x, y)]);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const r = room[idx(x, y)], c = TEAM_COLORS[quad(x, y)];
-      if (!vis(x, y)) { lg.fillStyle = rgba(c, 0.05); lg.fillRect(x * CELLPX, y * CELLPX, CELLPX, CELLPX); continue; }
+      const r = room[idx(x, y)], c = r?.startsWith('lair') ? '#ff4a2a' : TEAM_COLORS[quad(x, y)];
+      if (!vis(x, y)) { lg.fillStyle = rgba(TEAM_COLORS[quad(x, y)], 0.05); lg.fillRect(x * CELLPX, y * CELLPX, CELLPX, CELLPX); continue; }
       lg.fillStyle = '#2f2922'; lg.fillRect(x * CELLPX, y * CELLPX, CELLPX, CELLPX);
-      lg.fillStyle = r === 'heart' ? 'rgba(226,176,74,.30)' : rgba(c, r ? (r[0] === 'g' ? 0.18 : 0.42) : 0.13);
+      lg.fillStyle = r === 'heart' || (r && world.maze.game === 'maze' && r[0] === 'g') ? 'rgba(226,176,74,.30)' : rgba(c, r ? (r[0] === 'g' ? 0.18 : 0.42) : 0.13);
       lg.fillRect(x * CELLPX, y * CELLPX, CELLPX, CELLPX);
     }
     const walls = new Path2D(), moving = new Path2D(), gone = new Path2D(), now = world.shift, next = blink ? now + 1 : now;
@@ -94,6 +95,7 @@ export function createMinimap(canvas, big) {
     };
     for (const k of S.pickups) if (k.up && (full || seen[idx(...worldToCell(k.x, k.z))])) stamp(PATHS.cross, at(k.x, k.z), whole ? 1 : 0.8, '#9be15d');
     for (const d of marks) { const p = at(d.x, d.z); if (p) { g.lineWidth = 2.5 * u; g.strokeStyle = d.c; g.beginPath(); const r = 4.5 * u; g.moveTo(p[0] - r, p[1] - r); g.lineTo(p[0] + r, p[1] + r); g.moveTo(p[0] + r, p[1] - r); g.lineTo(p[0] - r, p[1] + r); g.stroke(); } }
+    for (const b of S.mobs) if (b.on && beasts.has(b.id)) { const p = at(b.x, b.z); if (p) { const r = (b.k === 'boss' ? 6.5 : 3.6) * u; g.fillStyle = b.k === 'boss' ? '#ff4a2a' : '#b9d63c'; g.strokeStyle = '#12100d'; g.lineWidth = 1.5 * u; g.beginPath(); g.moveTo(p[0], p[1] + r); g.lineTo(p[0] - r, p[1] - r); g.lineTo(p[0], p[1] - r * 0.4); g.lineTo(p[0] + r, p[1] - r); g.closePath(); g.stroke(); g.fill(); } }
     if (S.gate >= 0) { const q = world.maze.gates[S.gate]; stamp(PATHS.gate, at(q.x, q.z, true), 1.05 + 0.12 * Math.sin(time * 5), '#ffd875'); }
     for (const s of S.sigils) if (!s.by) stamp(PATHS.sigil, at(s.x, s.z, true), s.home ? 0.85 : 1, s.home ? '#e2b04a' : '#fff1c9', s.home ? '#12100d' : '#ff7a4d');
     for (const [e, p] of decoys) if (p) { const o = S.players.find((q) => q.id === e.owner); if (o) arrow(at(e.x, e.z), yaw - e.yaw, o.team === me.team ? 0.6 : 0.9, playerColor(S, o)); }
@@ -124,6 +126,7 @@ export function createMinimap(canvas, big) {
       if (look <= 0) { // 8 Hz: línea de visión y niebla
         look = 0.125;
         for (const p of S.players) if (p.id !== me.id) known.set(p.id, knows(S, world, me, p));
+        beasts.clear(); if (me.alive) for (const b of S.mobs) if (b.on && Math.hypot(b.x - me.x, b.z - me.z) < 26 && world.los({ x: me.x, y: me.y + 1.6, z: me.z }, { x: b.x, y: 1.2, z: b.z })) beasts.add(b.id);
         decoys.clear();
         for (const e of S.ents) if (e.kind === 'decoy') { const o = S.players.find((p) => p.id === e.owner); decoys.set(e, o?.team === me.team || (me.alive && world.los({ x: me.x, y: me.y + 1.6, z: me.z }, { x: e.x, y: 1.2, z: e.z }))); }
         if (me.alive) { const c = idx(...worldToCell(me.x, me.z)); if (c !== cell || dirty) { cell = c; discover(me); } }

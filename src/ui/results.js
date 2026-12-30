@@ -11,19 +11,20 @@ export function createScoreboard() {
   const title = h('h2'), body = h('tbody');
   const el = h('section', { class: 'screen score', hidden: true }, h('div', { class: 'score-box' }, h('header', {}, title, h('span', { class: 'lbl sub' })),
     h('table', {}, h('thead', {}, h('tr', {}, ['Jugador', 'Rondas', 'Sigilos', 'Bajas', 'Muertes', 'Daño', 'Óbolos'].map((t) => h('th', { scope: 'col' }, t)))), body)));
-  const sub = el.querySelector('.sub');
+  const sub = el.querySelector('.sub'), prey = el.querySelectorAll('th')[2];
   let sig = '';
   return {
     el,
     update({ S, me }) {
       setText(title, `Ronda ${S.round}`); setText(sub, `Gana quien escape ${S.wins} veces`);
-      const s = S.players.map((p) => [p.wins, p.sigils, p.alive, p.marked, p.stats.k, p.stats.d, p.stats.dmg, p.money].join()).join('|') + S.round;
+      const mz = S.game === 'maze'; setText(prey, mz ? 'Monstruos' : 'Sigilos');
+      const s = S.players.map((p) => [p.wins, p.sigils, p.stats.mob, p.alive, p.marked, p.stats.k, p.stats.d, p.stats.dmg, p.money].join()).join('|') + S.round;
       if (s === sig) return; sig = s;
       const list = rank(S); if (S.mode === 'teams') list.sort((a, b) => b.wins - a.wins || a.team - b.team);
       body.replaceChildren(...list.map((p) => h('tr', { class: (p.id === me.id ? 'me ' : '') + (p.alive ? '' : 'out'), style: { '--c': playerColor(S, p) } },
         h('td', {}, h('div', { class: 'who' }, h('span', { class: 'chip-ico', html: icon(p.alive ? p.char : 'skull') }), h('div', {}, h('b', {}, p.name), h('small', {}, CHARS[p.char].name + (p.bot ? ' · bot' : '') + (p.marked ? ' · marcado' : ''))))),
         h('td', {}, h('span', { class: 'pips', html: pips(S, p), title: `${p.wins} de ${S.wins}` })),
-        h('td', { class: 'g', html: p.sigils ? icon('sigil') + p.sigils : '0' }),
+        h('td', { class: 'g', html: mz ? String(p.stats.mob) : p.sigils ? icon('sigil') + p.sigils : '0' }),
         h('td', {}, String(p.stats.k)), h('td', {}, String(p.stats.d)), h('td', {}, String(p.stats.dmg)), h('td', {}, p.team === me.team ? money(p.money) : '—'))));
     },
   };
@@ -49,7 +50,7 @@ export function createEnd(ctx) {
       pod.replaceChildren(...list.map((p, i) => h('li', { class: p.id === me.id ? 'me' : '', style: { '--c': playerColor(S, p), '--h': teams ? (p.team === w.team ? 3 : 1) : [3, 2, 1, 0.5][i], '--i': i } },
         h('span', { class: 'pod-ico', html: icon(p.char) }), h('b', {}, p.name), h('small', {}, CHARS[p.char].name),
         h('div', { class: 'pod-block' }, h('span', { class: 'pips', html: pips(S, p) }),
-          h('dl', {}, [['Huidas', 'esc'], ['Sigilos', 'sig'], ['Bajas', 'k'], ['Muertes', 'd'], ['Daño', 'dmg']].map(([l, k]) => h('div', { class: k !== 'd' && p.stats[k] > 0 && p.stats[k] === top(k) ? 'best' : '' }, h('dt', {}, l), h('dd', {}, String(p.stats[k])))))))));
+          h('dl', {}, [['Huidas', 'esc'], S.game === 'maze' ? ['Monstruos', 'mob'] : ['Sigilos', 'sig'], ['Bajas', 'k'], ['Muertes', 'd'], ['Daño', 'dmg']].map(([l, k]) => h('div', { class: k !== 'd' && p.stats[k] > 0 && p.stats[k] === top(k) ? 'best' : '' }, h('dt', {}, l), h('dd', {}, String(p.stats[k])))))))));
       again.hidden = !ctx.isHost; wait.textContent = ctx.isHost ? '' : 'Esperando a que el anfitrión pida la revancha.';
     },
   };

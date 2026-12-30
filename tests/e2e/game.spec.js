@@ -115,3 +115,64 @@ test('práctica contra bots con teclado y ratón, de principio a fin', async ({ 
   await page.waitForFunction(() => !__maze.game && !__maze.session.L.playing);
   expect(errors).toEqual([]);
 });
+
+test('Super Maze por red: se elige en la sala, mismo laberinto y criaturas, y gana quien toca la salida', async ({ browser }) => {
+  const errors = [], pages = [];
+  for (let i = 0; i < 2; i++) { const c = await browser.newContext(); await c.addInitScript(fakeLock); await low(c); const p = await c.newPage(); watch(p, errors); pages.push(p); }
+  const [host, a] = pages;
+  await host.goto('/?norender'); await host.waitForFunction(() => window.__maze);
+  await q(host, () => __maze.api.create('Host')); await host.waitForFunction(() => __maze.session?.L?.code);
+  const code = await q(host, () => __maze.session.L.code);
+  await a.goto('/?norender#sala=' + code); await a.waitForFunction(() => window.__maze);
+  await q(a, (code) => __maze.api.join(code, 'Amigo'), code); await a.waitForFunction(() => __maze.session?.L, null, { timeout: 30000 });
+  await q(a, () => __maze.api.setGame('maze')); await a.waitForTimeout(300); // un invitado no puede cambiar el juego
+  expect(await q(host, () => __maze.session.L.game)).toBe('classic');
+  await host.getByRole('button', { name: 'Super Maze' }).click();
+  await a.waitForFunction(() => __maze.session.L.game === 'maze' && __maze.session.L.wins === 2);
+  await q(host, () => __maze.api.setChar('iria')); await q(a, () => __maze.api.setChar('kite'));
+  await host.waitForFunction(() => __maze.session.L.players.every((p) => p.char)); await q(a, () => __maze.api.setReady(true));
+  await host.waitForFunction(() => __maze.session.L.players.some((p) => p.ready)); await q(host, () => __maze.api.start());
+  for (const p of pages) await p.waitForFunction(() => __maze.game?.V, null, { timeout: 30000 });
+  const mazes = await Promise.all(pages.map((p) => q(p, () => [__maze.game.world.g.N, __maze.game.world.maze.edges.join('')].join())));
+  expect(mazes[0]).toBe(mazes[1]); expect(mazes[0].startsWith('29,')).toBe(true);
+  await q(host, () => { __maze.session.match.t = 999; });
+  for (const p of pages) await p.waitForFunction(() => __maze.game.V.S.phase === 'live');
+  // El invitado sale del Claro: le ve el minotauro y le golpea
+  await q(a, () => { const g = __maze.game, l = g.world.maze.lairs[0]; Object.assign(g.body, { x: l.x + 3, z: l.z, vx: 0, vz: 0 }); });
+  await q(host, () => { __maze.session.match.players.forEach((p) => { p.fx.protect = 0; }); });
+  await a.waitForFunction(() => __maze.game.V.S.mobs.some((m) => m.id === 'b0' && m.on && m.st > 0) && __maze.game.V.me.hp < 100, null, { timeout: 20000 });
+  const idA = await q(a, () => __maze.session.id);
+  await q(host, (id) => { const m = __maze.session.match; m.kill(m.byId.get(id), null, 'boss'); }, idA);
+  await a.waitForFunction(() => !__maze.game.V.me.alive);
+  await a.waitForFunction(() => __maze.game.V.me.alive && __maze.game.world.roomAt(__maze.game.body.x, __maze.game.body.z) === 'heart', null, { timeout: 20000 });
+  await q(a, () => { const g = __maze.game, r = g.world.maze.gates[0]; Object.assign(g.body, { x: r.px, z: r.pz }); });
+  await host.waitForFunction((id) => __maze.game.V.S.phase === 'roundEnd' && __maze.game.V.S.winner === id, idA, { timeout: 20000 });
+  expect(errors).toEqual([]);
+});
+
+test('Super Maze con gráficos: esprintar, deslizarse, rebotar en un muro y escapar', async ({ page }) => {
+  const errors = []; watch(page, errors); await low(page.context());
+  await page.goto('/'); await page.waitForFunction(() => window.__maze);
+  await q(page, () => __maze.api.practice('Solo'));
+  await page.getByRole('button', { name: 'Super Maze' }).click(); await page.getByRole('button', { name: '1', exact: true }).click();
+  await q(page, () => { __maze.api.setChar('kite'); __maze.api.start(); });
+  await page.waitForFunction(() => __maze.game?.V); await page.mouse.click(480, 300);
+  await q(page, () => { __maze.session.match.t = 999; __maze.session.brains.clear(); }); await page.waitForFunction(() => __maze.game.V.S.phase === 'live');
+  await q(page, () => { window.seen = {}; const g = __maze.game, h = g.handle.bind(g); g.handle = (e, V) => { seen[e.t] = 1; h(e, V); }; const l = g.world.maze.lairs[1]; __maze.session.match.mobs.list.forEach((m) => { m.on = false; m.wait = 1e9; }); Object.assign(g.body, { x: l.x, z: l.z + 6.5, yaw: 0, vx: 0, vz: 0 }); });
+  await page.keyboard.down('ShiftLeft'); await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => Math.hypot(__maze.game.body.vx, __maze.game.body.vz) > 7, null, { timeout: 20000 });
+  await page.keyboard.down('KeyC'); await page.waitForFunction(() => window.seen.slide, null, { timeout: 10000 }); await page.keyboard.up('KeyC'); await page.keyboard.up('KeyW'); await page.keyboard.up('ShiftLeft');
+  await page.waitForFunction(() => !__maze.game.body.slide && !__maze.game.body.low);
+  await q(page, () => { const g = __maze.game, l = g.world.maze.lairs[1]; Object.assign(g.body, { x: l.x - 6.85, z: l.z, y: 1, yaw: Math.PI / 2, vx: -6, vz: 0, vy: 2, onGround: false }); });
+  for (let i = 0; i < 8 && !(await q(page, () => window.seen.walljump)); i++) {
+    await q(page, () => { const g = __maze.game, l = g.world.maze.lairs[1]; Object.assign(g.body, { x: l.x - 6.85, z: l.z, y: 1.2, vx: -4, vz: 0, vy: 2, onGround: false }); }); await page.keyboard.press('Space', { delay: 60 }); await page.waitForTimeout(120);
+  }
+  expect(await q(page, () => window.seen.walljump)).toBe(1);
+  // Embestida contra la pared: el golpe te saca de debajo del minotauro
+  const far = await q(page, async () => { const g = __maze.game, l = g.world.maze.lairs[1], x = l.x, z = l.z + 6.4; Object.assign(g.body, { x, z, y: 0, vx: 0, vz: 0, vy: 0, onGround: true }); g.fling({ sx: x, sz: z - 2 }); await new Promise((r) => { const t = setInterval(() => { if (g.body.onGround) { clearInterval(t); r(); } }, 50); }); return Math.hypot(g.body.x - x, g.body.z - z); });
+  expect(far).toBeGreaterThan(2);
+  await q(page, () => { const g = __maze.game, r = g.world.maze.gates[0]; Object.assign(g.body, { x: r.px, z: r.pz }); });
+  await page.waitForFunction(() => __maze.game.ended, null, { timeout: 45000 });
+  await page.getByText('Monstruos', { exact: true }).first().waitFor({ timeout: 10000 });
+  expect(errors).toEqual([]);
+});

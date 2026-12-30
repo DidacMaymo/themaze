@@ -29,6 +29,7 @@ const api = {
   setReady: (v) => session?.do({ a: 'ready', v }),
   setTeam: (id, v) => session?.do({ a: 'team', id, v }),
   setMode: (v) => session?.do({ a: 'mode', v }),
+  setGame: (v) => session?.do({ a: 'game', v }),
   setWins: (v) => session?.do({ a: 'wins', v }),
   addBot: (v = 1) => session?.do({ a: 'bot', v }),
   removePlayer: (id) => session?.do({ a: 'kick', id }),

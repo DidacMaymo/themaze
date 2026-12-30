@@ -1,15 +1,16 @@
 // HUD de combate. update(V) corre cada fotograma: nada de crear nodos ni leer layout aquí.
-import { RULES, WEAPONS, CHARS, ITEMS, CORNER_NAMES } from '../core/config.js';
-import { playerColor, playerById, poolOf, ultReady, DUO_NAMES } from '../core/view.js';
+import { RULES, MOBS, WEAPONS, CHARS, ITEMS, CORNER_NAMES } from '../core/config.js';
+import { playerColor, playerById, poolOf, ultReady, rulesOf, hasThread, DUO_NAMES } from '../core/view.js';
 import { h, setText, setHtml, setClass, setVar, setAttr, show, mmss, money, key } from './dom.js';
 import { icon } from './icons.js';
 import { createMinimap } from './minimap.js';
 
 const GATES = ['Norte', 'Este', 'Sur', 'Oeste'];
-const ROOMS = { vault: 'Bóveda', shrine: 'Santuario', gate: 'Puerta', heart: 'Corazón' };
+const ROOMS = { vault: 'Bóveda', shrine: 'Santuario', gate: 'Puerta', heart: 'Corazón', lair: 'Guarida' };
 const CAUSE = { melee: 'cuerpo a cuerpo', nade: 'un orbe volátil', trap: 'un cepo', miasma: 'miasma' };
-const FX = { root: ['trap', 'Atrapado', 'bad'], blind: ['eyeoff', 'Minimapa apagado', 'bad'], protect: ['shield', 'Protegido', ''], invis: ['ghost', 'Invisible', ''], ghost: ['vesper_x', 'Sin paredes', ''], over: ['bolt', 'Sobrecarga', ''], omni: ['eye', 'Omnisciencia', ''] };
-export const canBuy = (V) => V.S.phase === 'buy' || (V.S.phase === 'live' && (!V.me.alive || !!V.world.roomAt(V.me.x, V.me.z)?.startsWith('vault')));
+const BEAST = { goblin: 'Te ha cazado un duende', boss: 'Te ha aplastado un minotauro', spikes: 'Has caído en los pinchos', saw: 'Te ha alcanzado una sierra' };
+const FX = { root: ['trap', 'Atrapado', 'bad'], blind: ['eyeoff', 'Minimapa apagado', 'bad'], protect: ['shield', 'Protegido', ''], invis: ['ghost', 'Invisible', ''], ghost: ['vesper_x', 'Sin paredes', ''], over: ['bolt', 'Sobrecarga', ''], omni: ['eye', 'Omnisciencia', ''], thread: ['compass', 'Hilo a la salida', ''] };
+export const canBuy = (V) => V.S.phase === 'buy' || (V.S.phase === 'live' && (!V.me.alive || V.world.isShop(V.me.x, V.me.z)));
 /** Tangente de medio campo VERTICAL. `cam.fov` es horizontal en 4:3, igual que en render/index.js. */
 const tanV = (fov) => Math.tan(fov * Math.PI / 360) * 0.75;
 const anim = (el, frames, ms, extra) => el.animate(frames, { duration: ms, easing: 'ease-out', ...extra });
@@ -17,6 +18,13 @@ const anim = (el, frames, ms, extra) => el.animate(frames, { duration: ms, easin
 /** Qué hacer ahora: {icon, text, sub, tone} */
 export function objectiveLine(V) {
   const { S, me, world } = V, left = S.need - poolOf(S, me), plural = (n) => `${n} sigilo${n === 1 ? '' : 's'}`;
+  if (S.game === 'maze') {
+    if (S.phase === 'buy') return { icon: 'coin', text: 'Equípate. Fuera del Claro nadie está a salvo', tone: '' };
+    if (S.phase !== 'live') return null;
+    if (S.gate >= 0) return { icon: 'gate', text: 'La salida está a la vista de todos: corre', tone: 'bad' };
+    if (hasThread(S, me)) return { icon: 'gate', text: 'Sigue el hilo dorado hasta la salida', tone: 'gold' };
+    return { icon: 'gate', text: 'Encuentra la única salida', tone: '' };
+  }
   if (S.phase === 'buy') return { icon: 'coin', text: 'Equípate. La caza empieza al abrirse la bóveda', tone: '' };
   if (S.phase !== 'live') return null;
   const foe = S.players.filter((p) => p.marked && p.team !== me.team).sort((a, b) => b.extract - a.extract)[0];
@@ -50,9 +58,12 @@ export function createHud(ctx) {
   const clockFg = clock.querySelector('.fg');
   const top = h('div', { class: 'topbar' }, h('div', { class: 'side l' }, chips[0].el, chips[1].el), clock, h('div', { class: 'side r' }, chips[2].el, chips[3].el));
   const objTxt = h('span', { class: 'obj-txt' }), objSub = h('span', { class: 'obj-sub' });
-  const relics = Array.from({ length: 4 }, () => h('span', { class: 'relic', html: icon('sigil') }));
-  const obj = h('div', { class: 'objective' }, h('div', { class: 'obj-row' }, h('div', { class: 'relics', role: 'img', 'aria-label': 'Tus sigilos' }, relics), objTxt), objSub);
+  const relicBox = h('div', { class: 'relics', role: 'img', 'aria-label': 'Tus sigilos' }), relics = Array.from({ length: 4 }, () => h('span', { class: 'relic', html: icon('sigil') }));
+  const obj = h('div', { class: 'objective' }, h('div', { class: 'obj-row' }, relicBox, objTxt), objSub);
+  relicBox.append(...relics);
   const shiftWarn = h('div', { class: 'shiftwarn', hidden: true }, h('span', { html: icon('move') }), h('span', {}, 'El laberinto se mueve'), h('b'));
+
+  const beastFill = h('i'), beast = h('div', { class: 'beast', hidden: true }, h('span', { html: icon('boss') }), h('b', {}, 'Minotauro'), h('div', { class: 'beast-bar' }, beastFill));
 
   // --- mapa, bajas ---
   const mapCv = h('canvas', { class: 'minimap' }), bigCv = h('canvas', { class: 'bigmap' }), place = h('span', { class: 'place' });
@@ -107,7 +118,7 @@ export function createHud(ctx) {
   const deadBy = h('p', { class: 'dead-by' }), deadN = h('span', { class: 'dead-n' }), spec = h('p', { class: 'dead-spec' });
   const dead = h('div', { class: 'dead', hidden: true }, deadBy, h('div', { class: 'dead-row' }, h('span', {}, 'Vuelves en'), deadN), h('p', { class: 'dead-tip' }, key('B'), 'Compra mientras esperas'), spec);
 
-  const el = h('div', { class: 'hud', hidden: true }, hurt, low, scope, markers, cross, hit, killTxt, dirs.map((d) => d.el), top, obj, shiftWarn, mapBox, feed, extract, banner, dead, fxBox, shopCta, dock, purse, got, bigBox);
+  const el = h('div', { class: 'hud', hidden: true }, hurt, low, scope, markers, cross, hit, killTxt, dirs.map((d) => d.el), top, obj, beast, shiftWarn, mapBox, feed, extract, banner, dead, fxBox, shopCta, dock, purse, got, bigBox);
 
   let W = innerWidth, H = innerHeight, frame = 0, queue = [], banUntil = 0, banPrio = 0, lastKill = null, bigOpen = false, lastHp = 100, distT = 0, now = 0, killT = null;
   addEventListener('resize', () => { W = innerWidth; H = innerHeight; });
@@ -136,7 +147,7 @@ export function createHud(ctx) {
       const free = S.sigils.filter((s) => !s.by);
       if (!me.marked) { let best = null, bd = 1e9; for (const s of free) { const d = (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2; if (d < bd) { bd = d; best = s; } } for (const s of free) items.push(['s' + s.id, 'sigil', s === best ? 'near' : 'sigil', s.x, 1.7, s.z, '']); }
       const g = world.maze.gates[S.gate];
-      if (g && world.roomAt(me.x, me.z) !== g.id) { items.push(['gate', 'gate', me.marked ? 'gate go' : 'gate', g.x, 3, g.z, me.marked ? 'Puerta' : '']); }
+      if (g && world.roomAt(me.x, me.z) !== g.id) { items.push(['gate', 'gate', me.marked ? 'gate go' : 'gate', g.x, 3, g.z, S.game === 'maze' ? 'Salida' : me.marked ? 'Puerta' : '']); }
       for (const p of S.players) if (p.id !== me.id && p.alive) {
         if (p.marked) items.push(['p' + p.id, p.team === me.team ? 'crown' : 'skull', p.team === me.team ? 'mate' : 'foe', p.x, p.y + 2.5, p.z, p.name]);
         else if (p.team === me.team) items.push(['p' + p.id, 'arrow', 'mate dim', p.x, p.y + 2.5, p.z, p.name]);
@@ -173,24 +184,28 @@ export function createHud(ctx) {
       setHtml(c.sig, p.sigils ? icon('sigil') + p.sigils : '');
       setClass(c.el, 'me', p.id === me.id); setClass(c.el, 'out', !p.alive); setClass(c.el, 'marked', p.marked);
     });
-    const live = S.phase === 'live', left = live ? S.shiftIn : S.left, total = live ? RULES.shiftEvery : S.phase === 'buy' ? (S.round === 1 ? RULES.firstBuyTime : RULES.buyTime) : RULES.roundEndTime;
+    const R = rulesOf(S), live = S.phase === 'live', left = live ? S.shiftIn : S.left, total = live ? R.shiftEvery : S.phase === 'buy' ? (S.round === 1 ? R.firstBuyTime : R.buyTime) : R.roundEndTime;
     setText(clockNum, String(Math.max(0, Math.ceil(left)))); setText(clockLbl, live ? 'se mueve' : S.phase === 'buy' ? 'compra' : 'ronda');
     setVar(clockFg, 'stroke-dashoffset', (100 - Math.min(100, left / total * 100)).toFixed(1));
     const warn = live && S.shiftIn <= RULES.shiftWarn;
     setClass(clock, 'warn', warn || (S.phase === 'buy' && S.left <= 5)); show(shiftWarn, warn);
     if (warn) setText(shiftWarn.lastElementChild, String(Math.max(0, Math.ceil(S.shiftIn))));
 
+    // Minotauro despierto o herido cerca: su vida, a la vista
+    let bo = null, bd = 28; for (const b of S.mobs) if (b.on && b.k === 'boss' && (b.st > 0 || b.hp < MOBS.boss.hp)) { const d = Math.hypot(b.x - me.x, b.z - me.z); if (d < bd) { bd = d; bo = b; } }
+    show(beast, bo && live); if (bo) { setVar(beastFill, '--v', (bo.hp / MOBS.boss.hp).toFixed(3)); setClass(beast, 'stun', bo.st === 6); }
     const o = objectiveLine(V); show(obj, o);
     if (o) {
-      const mine = poolOf(S, me);
+      const mine = poolOf(S, me); show(relicBox, S.need > 0);
       relics.forEach((r, i) => { show(r, i < S.need); setClass(r, 'on', i < mine); setClass(r, 'mate', i >= me.sigils && i < mine); });
       setText(objTxt, o.text); setAttr(obj, 'data-tone', o.tone);
       let sub = '';
-      if (live) {
+      if (live && S.game === 'maze') sub = S.gate >= 0 ? `Fin de la ronda en ${mmss(R.hardCap - S.t)}` : `La salida se revela en ${mmss(S.collapseIn)}`;
+      else if (live) {
         const next = S.collapse ? RULES.collapseEvery - (S.t - RULES.collapseAt) % RULES.collapseEvery : S.collapseIn;
         sub = S.collapse ? (S.need > 1 ? `Colapso: bastan ${S.need} sigilos · uno menos en ${mmss(next)}` : 'Colapso: basta 1 sigilo') : `Colapso en ${mmss(next)}`;
       }
-      setText(objSub, sub); setClass(objSub, 'hot', !!S.collapse || (live && S.collapseIn < 30));
+      setText(objSub, sub); setClass(objSub, 'hot', !!S.collapse || (S.game === 'maze' && S.gate >= 0) || (live && S.collapseIn < 30));
     }
   }
 
@@ -252,7 +267,7 @@ export function createHud(ctx) {
     setText(deadN, String(Math.max(0, Math.ceil(me.respawnIn))));
     const k = lastKill?.by && playerById(S, lastKill.by);
     const w = lastKill && (CAUSE[lastKill.w] || WEAPONS[lastKill.w]?.name || '');
-    setText(deadBy, !lastKill ? 'Has caído' : !k || k.id === me.id ? 'Has caído por tu propia mano' : `${k.name} te ha eliminado con ${w}` + (lastKill.head ? ', a la cabeza' : ''));
+    setText(deadBy, !lastKill ? 'Has caído' : BEAST[lastKill.w] ? BEAST[lastKill.w] : !k || k.id === me.id ? 'Has caído por tu propia mano' : `${k.name} te ha eliminado con ${w}` + (lastKill.head ? ', a la cabeza' : ''));
     setVar(dead, '--c', k ? playerColor(S, k) : '#ece3d0');
     const s = local.spectating && playerById(S, local.spectating); setText(spec, s ? `Viendo a ${s.name}` : '');
   }
@@ -266,25 +281,38 @@ export function createHud(ctx) {
       drawTop(V); drawDock(V); drawCenter(V, shopOpen); drawExtract(V); drawDead(V); show(markers, V.me.alive); if (V.me.alive) placeMarkers(V); runBanner();
       const [cx, cz] = [V.me.x, V.me.z], room = V.world.roomAt(cx, cz);
       const q = CORNER_NAMES[cz < 0 ? (cx < 0 ? 0 : 1) : cx < 0 ? 3 : 2];
-      setText(place, room ? (room === 'heart' ? 'Corazón' : `${ROOMS[room.slice(0, -1)]} ${room.startsWith('gate') ? GATES[+room.slice(-1)] : CORNER_NAMES[+room.slice(-1)]}`) : `Pasillos de ${q}`);
+      const mz = V.S.game === 'maze';
+      setText(place, room ? (room === 'heart' ? (mz ? 'El Claro' : 'Corazón') : mz && room.startsWith('gate') ? '¡La salida!' : `${ROOMS[room.slice(0, -1)]} ${room.startsWith('gate') ? GATES[+room.slice(-1)] : CORNER_NAMES[+room.slice(-1)]}`) : `Pasillos de ${q}`);
       show(shopCta, V.S.phase === 'buy' && !shopOpen);
       map.update(V, { rotate: ctx.settings.minimapRotate, bigOpen });
     },
     event(e, V) {
       const { S, me } = V, p = e.id && playerById(S, e.id), mine = e.id === me.id;
+      const mz = S.game === 'maze', far = (o) => Math.hypot(o.x - me.x, o.z - me.z);
+      const mark = (head) => {
+        setClass(hit, 'head', head); hit.getAnimations().forEach((a) => a.cancel());
+        anim(hit, [{ opacity: 1, transform: `translate(-50%,-50%) scale(${head ? 1.5 : 1.15})` }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.5 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1)' }], head ? 320 : 220);
+      };
       switch (e.t) {
+        case 'mobHit': if (e.by === me.id) mark(false); break;
+        case 'mobDie': {
+          const by = e.by && playerById(S, e.by), own = e.by === me.id, K = MOBS[e.k];
+          if (own) { mark(true); pop([h('span', { html: icon(e.k) }), `+${K.money} óbolos`], e.k === 'boss' ? 'gold' : ''); }
+          if (e.k === 'boss' && by) { feedRow([who(S, by), h('span', { class: 'feed-w', html: icon('skull') }), h('b', {}, 'Minotauro')], own); if (own) announce('Minotauro abatido', `Vida al máximo y el hilo a la salida durante ${K.thread} s`, 'gold', 3400, 3); }
+          break;
+        }
+        case 'roar': if (me.alive && far(e) < 24) { if (e.hot) announce('Va a embestir', 'Apártate en el último momento', 'bad', 1000, 2); else announce('Un minotauro te ha olido', 'Mátalo y verás la salida', 'bad', 2000, 1); } break;
+        case 'gate': if (mz) announce('La salida se ha revelado', 'Todos la ven. Corre', 'gold', 3400, 3); break;
         case 'spawn': if (mine) for (const d of dirs) { d.life = 0; setVar(d.el, 'opacity', '0'); } break;
-        case 'round': lastKill = null; queue = []; announce(`Ronda ${e.round}`, 'Compra en tu bóveda', '', 2400, 2); break;
-        case 'live': announce('Las bóvedas se abren', `Reúne ${S.need} sigilos y escapa`, 'gold', 2400, 2); break;
+        case 'round': lastKill = null; queue = []; announce(`Ronda ${e.round}`, mz ? 'Compra en el Claro' : 'Compra en tu bóveda', '', 2400, 2); break;
+        case 'live': if (mz) announce('El Claro se abre', 'Solo hay una salida. El primero gana', 'gold', 2600, 2); else announce('Las bóvedas se abren', `Reúne ${S.need} sigilos y escapa`, 'gold', 2400, 2); break;
         case 'hit':
           if (e.by === me.id && !mine) {
-            setClass(hit, 'head', e.head);
-            hit.getAnimations().forEach((a) => a.cancel());
-            anim(hit, [{ opacity: 1, transform: `translate(-50%,-50%) scale(${e.head ? 1.5 : 1.15})` }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.5 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1)' }], e.head ? 320 : 220);
+            mark(e.head);
           }
           if (mine) {
             anim(hurt, [{ opacity: Math.min(1, 0.35 + e.dmg / 60) }, { opacity: 0 }], 520);
-            const by = e.by && e.by !== me.id && playerById(S, e.by);
+            const by = e.sx !== undefined ? { id: e.w, x: e.sx, z: e.sz } : e.by && e.by !== me.id && playerById(S, e.by);
             if (by) { const d = dirs.find((q) => q.life > 0 && q.by === by.id) || dirs.reduce((a, b) => (a.life < b.life ? a : b)); Object.assign(d, { x: by.x, z: by.z, by: by.id, life: 1.3 }); }
           }
           break;
@@ -318,7 +346,7 @@ export function createHud(ctx) {
           break;
         }
         case 'shift': announce('El laberinto ha cambiado', e.by ? `Obra de ${playerById(S, e.by)?.name ?? 'Brann'}` : '', '', 1500, 0); break;
-        case 'collapse': announce('Colapso', e.need === 1 ? 'Ahora basta 1 sigilo para escapar' : `Ahora bastan ${e.need} sigilos para escapar`, 'bad', 3000, 2); break;
+        case 'collapse': if (!mz) announce('Colapso', e.need === 1 ? 'Ahora basta 1 sigilo para escapar' : `Ahora bastan ${e.need} sigilos para escapar`, 'bad', 3000, 2); break;
         case 'heal': if (mine) float(`+${ITEMS.medkit.heal}`); break;
         case 'pickup': if (mine) float(`+${RULES.pickupHeal}`); break;
         case 'buy': if (mine) { const it = WEAPONS[e.item] || ITEMS[e.item]; if (it) pop([h('span', { html: icon(e.item) }), `Comprado: ${it.name}`]); } break;
@@ -327,7 +355,7 @@ export function createHud(ctx) {
           queue = [];
           const w = e.winner && playerById(S, e.winner), won = w && w.team === me.team, teams = S.mode === 'teams';
           if (!w) announce('Nadie escapa', 'El laberinto gana esta ronda', 'bad', 5200, 4);
-          else announce(w.id === me.id ? 'Has escapado' : teams ? `Escapa ${DUO_NAMES[w.team]}` : `${w.name} escapa`, e.reason === 'time' ? 'Se acabó el tiempo: gana quien más sigilos llevaba' : `${w.wins} de ${S.wins} rondas`, won ? 'gold' : 'bad', 5200, 4);
+          else announce(w.id === me.id ? 'Has escapado' : teams ? `Escapa ${DUO_NAMES[w.team]}` : `${w.name} escapa`, e.reason === 'time' ? mz ? 'Se acabó el tiempo: gana quien más cerca estaba de la salida' : 'Se acabó el tiempo: gana quien más sigilos llevaba' : `${w.wins} de ${S.wins} rondas`, won ? 'gold' : 'bad', 5200, 4);
         }
       }
     },

@@ -1,13 +1,13 @@
 // Escenario: laberinto, luz, cielo, sigilos y puertas. Todo fusionado o instanciado (unas 30 draw calls).
 // La luz de braseros se hornea en un mapa de planta con oclusión real (uno por estado del laberinto): cuesta cero luces dinámicas.
 import * as THREE from 'three';
-import { N, CELL, WALL_H, TEAM_COLORS, RULES } from '../core/config.js';
-import { WALL, SHIFT_A, SHIFT_B, DIRS, EDGE_COUNT, edgeId, edgeInfo, edgeWorld, edgeBetween, isClosed, cellToWorld, idx, inGrid } from '../core/maze.js';
+import { CELL, WALL_H, TEAM_COLORS, RULES } from '../core/config.js';
+import { WALL, SHIFT_A, DIRS, isClosed } from '../core/maze.js';
 import { playerColor } from '../core/view.js';
 import { makeTextures, NOISE } from './textures.js';
 
 const GOLD = '#ffc46b', BONE_LIGHT = '#e6eeff';
-const LM = 512, SPAN = 88, TEX = SPAN / LM, LMAX = 6, DMAX = 2.2; // mapa de luz de planta
+const LMAX = 6, DMAX = 2.2; // mapa de luz de planta
 const NODE = 0.36, TAU = Math.PI * 2;
 const MOON_AZ = 0.50, MOON_DIR = new THREE.Vector3(Math.sin(MOON_AZ), 0.62, -Math.cos(MOON_AZ)).normalize();
 const SUN_DIR = new THREE.Vector3(Math.sin(MOON_AZ), 1.15, -Math.cos(MOON_AZ)).normalize(); // luz algo más alta que la luna visible
@@ -102,9 +102,9 @@ function worldMaterial(U, tex, defs = {}, params = {}) {
       { float d = length(vViewPosition), hy = exp(-max(vWP.y, 0.) * 1.15); float mk = (1. - exp(-max(d - 3., 0.) * .035)) * hy * (.75 + .25 * sin(vWP.x * .31 + uTime * .23) * sin(vWP.z * .27 - uTime * .19));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogC * 1.6 + quadColor(vWP.xz) * .045 + lmc.rgb * .05, mk * .62); }`).replace('#include <common>', `#include <common>
       ${GLSL}
-      uniform sampler2D uTexA, uTexB, uLA, uLB, uGrain; uniform float uMix, uLight; uniform vec2 uWarn, uRise; uniform vec4 uGateP;
+      uniform sampler2D uTexA, uTexB, uLA, uLB, uGrain; uniform float uMix, uLight, uSpan; uniform vec2 uWarn, uRise; uniform vec4 uGateP;
       varying vec3 vWP, vWN; varying vec2 vSUv; varying float vS;
-      vec4 lm(vec2 p){ vec2 q = p / ${SPAN}. + .5; vec4 c = mix(texture2D(uLA, q), texture2D(uLB, q), uMix); c.rgb *= c.rgb * ${LMAX}.; return c; }`)
+      vec4 lm(vec2 p){ vec2 q = p / uSpan + .5; vec4 c = mix(texture2D(uLA, q), texture2D(uLB, q), uMix); c.rgb *= c.rgb * ${LMAX}.; return c; }`)
       .replace('#include <map_fragment>', `
       vec4 lmc = lm(vWP.xz + vWN.xz * .40); float gold = 0., emi = 0.; vec4 tB = vec4(.5,.5,.6,0.);
       #ifdef W_TEX
@@ -176,23 +176,34 @@ export class Environment {
     this.mazeRoot = null; this.world = null; this.time = 0; this.shadowDirty = true; this.dustT = 9; this.lockK = 0; this.gateK = 0; this.collapseK = 0;
     this.gate = -1; this.shift = 0; this.flash = 0; this.fillColor = new THREE.Color();
     this.tex = makeTextures(renderer, this.q); for (const k of ['wall', 'shift', 'floor', 'disc', 'bone']) this.tex[k].grain = this.tex.grain;
-    const dt = (d) => { const t = new THREE.DataTexture(d, LM, LM, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
-    this.lmData = [new Uint8Array(LM * LM * 4), new Uint8Array(LM * LM * 4)]; this.lmTex = this.lmData.map(dt);
-    this.lmAcc = [new Float32Array(LM * LM * 3), new Float32Array(LM * LM * 3)]; this.dist = [new Float32Array(LM * LM), new Float32Array(LM * LM)];
     this.U = {
       uTime: { value: 0 }, uOct: { value: 5 }, uQ: { value: TEAM_COLORS.map(col) }, uGold: { value: col(GOLD) }, uFogC: { value: col('#0d1626') }, uFogD: { value: .0105 }, uCollapse: { value: 0 },
-      uLA: { value: this.lmTex[0] }, uLB: { value: this.lmTex[1] }, uMix: { value: 0 }, uLight: { value: 1 }, uRise: { value: new THREE.Vector2(0, 1) }, uShake: { value: new THREE.Vector2() },
+      uLA: { value: null }, uLB: { value: null }, uSpan: { value: 88 }, uMix: { value: 0 }, uLight: { value: 1 }, uRise: { value: new THREE.Vector2(0, 1) }, uShake: { value: new THREE.Vector2() },
       uWarn: { value: new THREE.Vector2() }, uGateP: { value: new THREE.Vector4(0, 3, 0, 0) }, uAwake: { value: new THREE.Vector4() }, uExtract: { value: 0 }, uLock: { value: 0 }, uDust: { value: 9 }, uFlash: { value: 0 },
     };
+    this._lightmap(512, 88);
     scene.fog = new THREE.FogExp2(this.U.uFogC.value, this.U.uFogD.value); scene.fog.color = this.U.uFogC.value;
     this._lights(); this._materials(); this._sky(); this._dynamic();
   }
 
+  /** Reserva el mapa de luz: LM píxeles para SPAN metros de lado. */
+  _lightmap(LM, SPAN) {
+    if (this.LM === LM && this.SPAN === SPAN) return; this.LM = LM; this.SPAN = SPAN; this.lmTex?.forEach((t) => t.dispose());
+    const two = (f) => [f(), f()]; this.lmData = two(() => new Uint8Array(LM * LM * 4)); this.lmAcc = two(() => new Float32Array(LM * LM * 3)); this.dist = two(() => new Float32Array(LM * LM));
+    this.lmTex = this.lmData.map((d) => { const t = new THREE.DataTexture(d, LM, LM, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; });
+    this.U.uLA.value = this.lmTex[0]; this.U.uLB.value = this.lmTex[1]; this.U.uSpan.value = SPAN;
+  }
+  /** La sombra de la luna cubre el laberinto entero, mida lo que mida. */
+  _shadow(big) {
+    if (this.bigS === big) return; this.bigS = big; const s = this.moon.shadow, c = s.camera, r = big ? 104 : 62;
+    this.moon.position.copy(SUN_DIR).multiplyScalar(big ? 135 : 90); s.mapSize.setScalar(big || this.q > 1 ? 4096 : 2048); s.map?.dispose(); s.map = null;
+    c.left = c.bottom = -r; c.right = c.top = r; c.near = 20; c.far = big ? 250 : 170; c.updateProjectionMatrix();
+  }
+
   _lights() {
     this.moonI = this.q ? 4.2 : 2.0; // sin sombras, menos luna
-    this.moon = new THREE.DirectionalLight('#c3d4ff', this.moonI); this.moon.position.copy(SUN_DIR).multiplyScalar(90);
-    const s = this.moon.shadow, c = s.camera; this.moon.castShadow = this.q > 0; s.mapSize.setScalar(this.q > 1 ? 4096 : 2048);
-    c.left = c.bottom = -62; c.right = c.top = 62; c.near = 20; c.far = 170; s.bias = -.0006; s.normalBias = .05; s.radius = this.q > 1 ? 2.2 : 1.4;
+    this.moon = new THREE.DirectionalLight('#c3d4ff', this.moonI);
+    const s = this.moon.shadow; this.moon.castShadow = this.q > 0; this._shadow(false); s.bias = -.0006; s.normalBias = .05; s.radius = this.q > 1 ? 2.2 : 1.4;
     this.hemi = new THREE.HemisphereLight('#8fa9da', '#7a5f45', 1.2);
     this.root.add(this.moon, this.moon.target, this.hemi);
   }
@@ -365,9 +376,10 @@ export class Environment {
 
   // ---------- Ronda ----------
   setWorld(world) {
-    this._clearMaze(); this.world = world; const maze = world.maze, U = this.U, R = this.mazeRoot = new THREE.Group(); this.root.add(R);
+    this._clearMaze(); this.world = world; const maze = world.maze, big = maze.game === 'maze', { N, EDGE_COUNT, edgeId, edgeInfo, edgeWorld, edgeBetween, cellToWorld, idx, inGrid } = world.g, U = this.U, R = this.mazeRoot = new THREE.Group(); this.root.add(R);
     const wall = new Geo(), bone = new Geo(), shift = new Geo(), slot = new Geo(), curtain = new Geo(), barrier = new Geo(), metal = new Geo(), disc = new Geo(), portal = new Geo(), banner = new Geo();
-    const lights = this.lights = []; // {x,z,y,s,c,i,r}
+    this._lightmap(big ? 640 : 512, big ? 150 : 88); this._shadow(big);
+    const lights = this.lights = [], blood = col('#ff4a24'); // {x,z,y,s,c,i,r}
     const E = maze.edges, corner = TEAM_COLORS.map(col), gold = col(GOLD), nodeKind = new Uint8Array((N + 1) * (N + 1));
     // Muros
     for (let e = 0; e < EDGE_COUNT; e++) {
@@ -386,7 +398,7 @@ export class Environment {
     // Pilares, coberturas y fuego en lo alto
     const quad = (x, z) => corner[z < 0 ? (x < 0 ? 0 : 1) : x < 0 ? 3 : 2];
     for (const p of maze.props) {
-      if (p.kind === 'pillar') { wall.column(p.x, p.z, p.w / 2, p.d / 2, PILLAR_PROF); const big = p.w > 1.5; brazier(metal, p.x, 4.6, p.z, big ? 1.5 : 1); lights.push({ x: p.x, z: p.z, y: 5.25 + (big ? .35 : 0), s: big ? 1.5 : 1.0, c: quad(p.x, p.z), i: big ? 2.3 : 1.7, r: big ? 12 : 9, up: 1 }); }
+      if (p.kind === 'pillar') { wall.column(p.x, p.z, p.w / 2, p.d / 2, PILLAR_PROF); const big = p.w > 1.5; brazier(metal, p.x, 4.6, p.z, big ? 1.5 : 1); lights.push({ x: p.x, z: p.z, y: 5.25 + (big ? .35 : 0), s: big ? 1.5 : 1.0, c: world.roomAt(p.x, p.z)?.startsWith('lair') ? blood : quad(p.x, p.z), i: big ? 2.3 : 1.7, r: big ? 12 : 9, up: 1 }); }
       else { wall.column(p.x, p.z, p.w / 2, p.d / 2, CRATE_PROF); }
     }
     // Apliques en los pasillos: misma órbita, mismo sitio en los cuatro cuadrantes
@@ -395,10 +407,13 @@ export class Environment {
       const c = cellToWorld(x, y); if (placed.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < min)) return;
       const opt = DIRS.filter(([dx, dy]) => { const nx = x + dx, ny = y + dy; const e = inGrid(nx, ny) ? edgeBetween(x, y, nx, ny) : dx ? edgeId(1, dx > 0 ? x + 1 : x, y) : edgeId(0, x, dy > 0 ? y + 1 : y); return !inGrid(nx, ny) || E[e] === WALL; });
       if (!opt.length) return; const [dx, dy] = opt[(x * 7 + y * 3) % opt.length], o = { x: c.x + dx * 1.86, z: c.z + dy * 1.86, nx: -dx, nz: -dy };
-      for (let r = 0; r < 4; r++) { const q = rotW(o, r); placed.push(q); sconce(metal, q); lights.push({ ...q, y: 2.42, s: .62, c: Math.min(Math.abs(q.x), Math.abs(q.z)) < 2.6 ? gold : quad(q.x, q.z), i: 2.3, r: 10, orb: r }); }
+      for (let r = 0; r < (big ? 1 : 4); r++) { const q = rotW(o, r); placed.push(q); sconce(metal, q); lights.push({ ...q, y: 2.42, s: .62, c: Math.min(Math.abs(q.x), Math.abs(q.z)) < 2.6 ? gold : quad(q.x, q.z), i: 2.3, r: 10, orb: r }); }
     };
-    const C = (N - 1) / 2; for (const y of [2, 4]) if (!maze.room[idx(C, y)]) tryCell(C, y, 5);
-    for (const min of [9.5, 7.6]) for (let y = 0; y < N; y++) for (let x = 0; x <= C; x++) if (!maze.room[idx(x, y)] && (x < C || y < C)) tryCell(x, y, min);
+    const C = (N - 1) / 2;
+    // El Super Maze no es simétrico y está más oscuro: menos fuegos, cada uno donde caiga
+    if (big) for (const min of [13, 10.5]) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const a = (x * 11 + y * 5) % N, b = (y * 7 + 3) % N; if (!maze.room[idx(a, b)]) tryCell(a, b, min); }
+    if (!big) for (const y of [2, 4]) if (!maze.room[idx(C, y)]) tryCell(C, y, 5);
+    if (!big) for (const min of [9.5, 7.6]) for (let y = 0; y < N; y++) for (let x = 0; x <= C; x++) if (!maze.room[idx(x, y)] && (x < C || y < C)) tryCell(x, y, min);
     // Bóvedas: mosaico, estandartes y pebeteros
     const D = (x, z, r) => { const s = r; disc.quad([x - s, .02, z + s], [x + s, .02, z + s], [x + s, .02, z - s], [x - s, .02, z - s], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]); };
     maze.vaults.forEach((v, i) => {
@@ -408,6 +423,7 @@ export class Environment {
     });
     maze.shrines.forEach((s) => { D(s.x, s.z, 5.2); lights.push({ x: s.x, z: s.z, y: 2, s: 0, c: gold, i: 1.9, r: 9 }); });
     D(0, 0, 9.4); lights.push({ x: 0, z: 0, y: 3, s: 0, c: gold, i: 3.6, r: 14 });
+    for (const l of maze.lairs || []) { D(l.x, l.z, 5.6); for (const s of [-1, 1]) { const x = l.x + s * 6, z = l.z + (l.i % 2 ? s : -s) * 6; tripod(metal, x, z); lights.push({ x, z, y: 1.75, s: 1.1, c: blood, i: 3.4, r: 13 }); } }
     // Puertas monumentales
     maze.gates.forEach((g, i) => {
       const ry = Math.atan2(g.nx, g.nz), F = (x, y, z, r2 = 0, s = 1, rx = 0, rz = 0) => M4(g.px, 0, g.pz, ry).multiply(M4(x, y, z, r2, s, rx, rz));
@@ -441,7 +457,7 @@ export class Environment {
 
   /** Mapa de luz de planta: por cada foco, visibilidad contra las aristas con 5 muestras (penumbra). Aprovecha la simetría de 90°. */
   _bake(world) {
-    const E = world.maze.edges, off = (N * CELL) / 2;
+    const E = world.maze.edges, { N, EDGE_COUNT, edgeId } = world.g, { LM, SPAN } = this, TEX = SPAN / LM, off = (N * CELL) / 2, sym = world.maze.game !== 'maze', L4 = sym ? 4 : 1, LH = sym ? LM / 2 : LM;
     for (let st = 0; st < 2; st++) {
       const closed = new Uint8Array(EDGE_COUNT); for (let e = 0; e < EDGE_COUNT; e++) closed[e] = isClosed(E[e], st) ? 1 : 0;
       const blocked = (ax, az, bx, bz) => {
@@ -468,14 +484,14 @@ export class Environment {
         if (ok) { splat(a, four.map((q) => mixC(q.c))); i += 4; } else { splat(a, [mixC(a.c)]); i++; } }
       // Distancia a muros, postes y objetos: oclusión e incrustaciones del suelo
       const dist = this.dist[st], h = CELL / 2;
-      for (let j = 0; j < LM / 2; j++) for (let i = 0; i < LM / 2; i++) { // un cuarto; el resto son giros
+      for (let j = 0; j < LH; j++) for (let i = 0; i < LH; i++) { // un cuarto; el resto son giros
         const x = (i + .5) * TEX - SPAN / 2, z = (j + .5) * TEX - SPAN / 2; let cx = Math.floor((x + off) / CELL), cy = Math.floor((z + off) / CELL); if (cx < 0 || cy < 0 || cx >= N || cy >= N) continue;
         const lx = x + off - cx * CELL, lz = z + off - cy * CELL; let d = 9;
         if (closed[edgeId(1, cx, cy)]) d = Math.min(d, lx - .25); if (closed[edgeId(1, cx + 1, cy)]) d = Math.min(d, CELL - lx - .25); if (closed[edgeId(0, cx, cy)]) d = Math.min(d, lz - .25); if (closed[edgeId(0, cx, cy + 1)]) d = Math.min(d, CELL - lz - .25);
         const nx = lx > h ? CELL - lx : lx, nz = lz > h ? CELL - lz : lz, X = cx + (lx > h ? 1 : 0), Y = cy + (lz > h ? 1 : 0);
         if ((X < N && closed[edgeId(0, X, Y)]) || (X > 0 && closed[edgeId(0, X - 1, Y)]) || (Y < N && closed[edgeId(1, X, Y)]) || (Y > 0 && closed[edgeId(1, X, Y - 1)])) d = Math.min(d, Math.hypot(Math.max(0, nx - .25), Math.max(0, nz - .25)));
         for (const p of world.propGrid[cy * N + cx]) d = Math.min(d, Math.hypot(Math.max(0, Math.abs(x - p.x) - p.w / 2), Math.max(0, Math.abs(z - p.z) - p.d / 2)));
-        for (let r = 0, a = i, b = j; r < 4; r++) { dist[b * LM + a] = d; const t = a; a = LM - 1 - b; b = t; }
+        for (let r = 0, a = i, b = j; r < L4; r++) { dist[b * LM + a] = d; const t = a; a = LM - 1 - b; b = t; }
       }
       const out = this.lmData[st]; for (let i = 0, o = 0, a = 0; i < LM * LM; i++, o += 4, a += 3) { out[o] = Math.min(255, Math.sqrt(acc[a] / LMAX) * 255); out[o + 1] = Math.min(255, Math.sqrt(acc[a + 1] / LMAX) * 255); out[o + 2] = Math.min(255, Math.sqrt(acc[a + 2] / LMAX) * 255); out[o + 3] = Math.max(0, Math.min(255, dist[i] / DMAX * 255)); }
       this.lmTex[st].needsUpdate = true;
@@ -483,7 +499,7 @@ export class Environment {
   }
   /** Luz ambiente de color en un punto (para iluminar el arma). */
   sample(x, z, out) {
-    const i = Math.max(0, Math.min(LM - 1, ((x + SPAN / 2) / TEX) | 0)), j = Math.max(0, Math.min(LM - 1, ((z + SPAN / 2) / TEX) | 0)), a = this.lmAcc[this.shift % 2], o = (j * LM + i) * 3;
+    const { LM, SPAN } = this, TEX = SPAN / LM, i = Math.max(0, Math.min(LM - 1, ((x + SPAN / 2) / TEX) | 0)), j = Math.max(0, Math.min(LM - 1, ((z + SPAN / 2) / TEX) | 0)), a = this.lmAcc[this.shift % 2], o = (j * LM + i) * 3;
     return out.setRGB(a[o], a[o + 1], a[o + 2]);
   }
 
@@ -504,7 +520,8 @@ export class Environment {
     this.dustT += dt; U.uDust.value = this.dustT; this.dust.visible = this.dustT < 1.95;
     this.lockK = damp(this.lockK, world.locked ? 1 : 0, world.locked ? 9 : 5, dt); U.uLock.value = this.lockK; this.barrier.visible = this.lockK > .01;
     // Puerta
-    if (S.gate !== this.gate) { this.gate = S.gate; this.gateK = 0; if (S.gate < 0) U.uAwake.value.set(0, 0, 0, 0); }
+    const gate = world.maze.game === 'maze' ? 0 : S.gate; // la única salida siempre brilla: basta con encontrarla
+    if (gate !== this.gate) { this.gate = gate; this.gateK = 0; if (gate < 0) U.uAwake.value.set(0, 0, 0, 0); }
     if (this.gate >= 0) { this.gateK = Math.min(1, this.gateK + dt / 1.6); const g = world.maze.gates[this.gate]; U.uAwake.value.setComponent(this.gate, smooth(0, 1, this.gateK)); U.uGateP.value.set(g.px + g.nx * 1.2, 2.9, g.pz + g.nz * 1.2, smooth(.2, 1, this.gateK) * (1 + .07 * Math.sin(t * 5))); } else U.uGateP.value.w = 0;
     let ex = 0; for (const q of S.players) if (q.extract > 0) ex = 1; U.uExtract.value = damp(U.uExtract.value, ex, 4, dt);
     // Colapso
@@ -518,7 +535,7 @@ export class Environment {
       this.relic.setMatrixAt(n, m.compose(pos, qt.setFromAxisAngle(up, t * 1.1 + s.id), scl)); this.relicRing.setMatrixAt(n, m.compose(pos, qt.setFromAxisAngle(up, -t * .7 + s.id), scl)); n++; beam(s.x, 2.2, s.z, .55, U.uGold.value, 1.0); }
     this.relic.count = this.relicRing.count = n; this.relic.instanceMatrix.needsUpdate = this.relicRing.instanceMatrix.needsUpdate = true;
     for (const q of S.players) if (q.marked && q.alive && q !== V.me && b < 9) beam(q.x, 2.1, q.z, .7, (this._pc ||= {})[playerColor(S, q)] ||= col(playerColor(S, q)), 1.8);
-    if (this.gate >= 0) { const g = world.maze.gates[this.gate]; beam(g.px, 5.6, g.pz, 2.6, this._gc ||= col('#ffdf9e'), 1.0 * this.gateK); }
+    if (S.gate >= 0) { const g = world.maze.gates[S.gate]; beam(g.px, 5.6, g.pz, 2.6, this._gc ||= col('#ffdf9e'), 1.0 * this.gateK); }
     this.beams.geometry.instanceCount = b; this.beams.visible = b > 0; this.beamP.needsUpdate = this.beamC.needsUpdate = true;
     n = 0; for (const v of S.pickups) { if (!v.up || n >= 16) continue; pos.set(v.x, .85 + Math.sin(t * 2 + v.id) * .06, v.z); this.vials.setMatrixAt(n++, m.compose(pos, qt.setFromAxisAngle(up, t * 1.4 + v.id), scl.setScalar(1.15))); } this.vials.count = n; this.vials.instanceMatrix.needsUpdate = true;
     this.haloA.rotation.set(Math.sin(t * .2) * .07, t * .10, Math.cos(t * .17) * .07); this.haloB.rotation.set(Math.cos(t * .23) * .12, -t * .16, Math.sin(t * .19) * .12);

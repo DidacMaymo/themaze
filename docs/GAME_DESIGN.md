@@ -2,7 +2,17 @@
 
 **En una frase:** cuatro competidores, un laberinto que se mueve y una sola salida. No gana quien más mata: gana quien escapa.
 
-## El bucle
+Dos juegos con los mismos personajes, armas y movimiento: **Sigilos** (el original, descrito aquí) y **Super Maze** (más abajo).
+
+## Movimiento
+Rápido y encadenable, al estilo Apex: la velocidad se gana y se conserva.
+- **Esprintar** (Mayús): 8,4 m/s. No se puede disparar a la vez; hay ajuste de esprint automático.
+- **Deslizarse** (C a la carrera): impulso y perfil bajo. Se puede disparar. El impulso no se repite hasta pasados 1,8 s.
+- **Saltar desde el deslizamiento** conserva la inercia, y en el aire se puede girar.
+- **Rebotar en los muros** (Espacio en el aire junto a uno): hasta 3 seguidos. Nunca se pasa ni se ve por encima.
+- **Agacharse** (C parado o despacio): silencioso y con menos blanco.
+
+## El bucle (Sigilos)
 1. **Compra (22 s)** en tu bóveda. Las armas duran una ronda; el dinero se conserva.
 2. **Caza de sigilos.** Hay 5: uno en cada santuario y uno en el Corazón. Necesitas **3**. Con 5 en juego solo puede tenerlos un jugador: hay que robar.
 3. **La puerta despierta.** Cuando alguien reúne 3, se abre 1 de las 4 salidas: la más **lejana** para él. Queda *marcado* y todos ven su haz de luz por encima de los muros.
@@ -15,6 +25,17 @@
 - **Remontada integrada.** Puerta lejana al líder, dinero extra por perder, y robar todo a quien va ganando.
 - **Siempre acaba.** En el minuto 3:30 llega el Colapso: cada 40 s se exige un sigilo menos.
 - **Justo por construcción.** Simetría de 90°: los cuatro tienen el mismo laberinto, girado.
+
+## Super Maze
+Un laberinto de 29×29 (el clásico es de 17×17), sin simetría y a oscuras en el mapa. No hay sigilos: **solo una salida, y gana el primero que la toca.**
+- **El Claro.** Todos salen del centro y ahí se reaparece al morir (4 s). Es zona segura de criaturas y tiene tienda.
+- **Muros vivos.** Cada 45 s el laberinto cambia, siempre dejando camino.
+- **Duendes.** Pocos golpes los matan, pero llegan en grupo: de 6 al empezar hasta 14.
+- **Minotauros**, uno por guarida. Escarban antes de embestir: apártate y chocarán contra el muro, aturdidos y más vulnerables. Matar uno cura del todo, paga 800 y enseña **20 s de hilo hasta la salida**.
+- **Pinchos y sierras**, con ritmo fijo; los pinchos avisan antes de salir. Hieren a cualquier jugador.
+- **Siempre acaba.** A los 5 minutos la salida se revela a todos con su haz de luz.
+
+La tensión: explorar en silencio, pelear por la ventaja del hilo o cazar a quien lo tiene.
 
 ## Base común y parte variable
 Fijo: Corazón (centro), bóvedas (esquinas), santuarios, puertas (centro de cada lado), galerías rectas Corazón–puerta.
@@ -42,6 +63,9 @@ Un estadio mítico: el laberinto de Dédalo convertido en deporte televisado.
 - Legibilidad antes que espectáculo: un rival siempre se distingue del fondo.
 
 ## Equilibrio medido
-1.254 rondas simuladas entre bots de nivel medio, 4 jugadores (lo justo es 25 %): Kite 26,5 · Nox 25,8 · Brann 25,4 · Mora 24,5 · Vesper 24,1 · Iria 23,6 (margen ±3). Quien queda marcado primero pierde el 71 % de las rondas: hay remontada de sobra.
-Los bots no miden el engaño (Nox) ni la información compartida (Iria): son los primeros a vigilar con personas. En equipos Nox salió algo fuerte (56 %) y las rondas, cortas.
+Bots de nivel medio, 4 jugadores (lo justo es 25 %), con el movimiento nuevo.
+- **Sigilos**, 716 rondas (margen ±4): Kite 28,1 · Brann 27,5 · Nox 25,9 · Iria 25,2 · Mora 22,3 · Vesper 20,7. Mediana 80 s. Quien queda marcado primero pierde el 70 % de las rondas: hay remontada de sobra.
+- **Super Maze**, 429 rondas (margen ±5): Iria 31,7 · Vesper 27,5 · Kite 25,0 · Nox 24,0 · Brann 20,9 · Mora 19,2. Mediana 91 s, 0,9 minotauros abatidos por ronda. Iria apunta algo fuerte: si se confirma con personas, bajar `MAZE.iriaThread`.
+
+Los bots no miden el engaño (Nox) ni la información compartida (Iria): son los primeros a vigilar con personas. Antes del movimiento nuevo, en equipos Nox salió algo fuerte (56 %) y las rondas, cortas; está sin volver a medir.
 Repetir: `npm run sim -- --rounds 1500 --skill 1`; probar números sin tocar nada: `--set RULES.extractTime=12`.

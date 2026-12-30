@@ -1,5 +1,5 @@
 // Preguntas sobre un snapshot que comparten render, HUD, audio, bots y disparo local.
-import { TEAM_COLORS, CHARS } from './config.js';
+import { TEAM_COLORS, CHARS, MOBS, RULES, MAZE } from './config.js';
 
 export const DUO_COLORS = ['#35d0ba', '#ff5470'];
 export const DUO_NAMES = ['Equipo Marea', 'Equipo Brasa'];
@@ -12,7 +12,8 @@ export const poolOf = (S, p) => S.players.reduce((n, o) => n + (o.team === p.tea
 /** Lo que se puede acertar a tiros además de los muros. */
 export function shotTargets(S, me) {
   const out = [];
-  for (const p of S.players) if (p.alive && p.id !== me.id && isEnemy(p, me) && !(p.fx.ghost > 0)) out.push({ id: p.id, x: p.x, y: p.y, z: p.z });
+  for (const p of S.players) if (p.alive && p.id !== me.id && isEnemy(p, me) && !(p.fx.ghost > 0)) out.push({ id: p.id, x: p.x, y: p.y, z: p.z, low: p.low });
+  for (const m of S.mobs) if (m.on) out.push({ id: m.id, x: m.x, y: 0, z: m.z, r: MOBS[m.k].r, h: MOBS[m.k].h });
   for (const e of S.ents) {
     const o = playerById(S, e.owner);
     if (!o || o.team === me.team) continue;
@@ -35,9 +36,15 @@ export const throughWalls = (me, p) => p.alive && p.team !== me.team && (p.rev[m
 
 /** Objetivo del Hilo de Ariadna / Omnisciencia: {x,z} o null. */
 export function objective(S, world, me) {
+  if (S.game === 'maze') return world.maze.gates[0];
   if (S.gate >= 0 && poolOf(S, me) >= S.need && me.sigils > 0) return world.maze.gates[S.gate];
   let best = null, bd = 1e9;
   for (const s of S.sigils) if (!s.by) { const d = world.pathDist(me, s); if (d < bd) { bd = d; best = s; } }
   return best || (S.gate >= 0 ? world.maze.gates[S.gate] : S.players.filter((p) => p.team !== me.team && p.marked)[0] || null);
 }
+/** ¿Se le dibuja el camino a `me`? */
+const MAZE_RULES = { ...RULES, ...MAZE.rules };
+/** Tiempos y reglas del juego en marcha. */
+export const rulesOf = (S) => (S.game === 'maze' ? MAZE_RULES : RULES);
+export const hasThread = (S, me) => me.fx.thread > 0 || (S.game !== 'maze' && (me.fx.omni > 0 || !!me.items.compass));
 export const ultReady = (p) => p.ult >= CHARS[p.char].ult.cost;

@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { GLSL_NOISE } from './sculpt.js';
 import { CHARS, WEAPONS, NADE, WALL_H } from '../core/config.js';
-import { playerColor, playerById, objective } from '../core/view.js';
+import { playerColor, playerById, objective, hasThread } from '../core/view.js';
 
-const NP = 2600, NT = 72, ND = 110, NB = 22, NPATH = 260, { PI, sin, cos, min, max, hypot, random } = Math;
+const NP = 2600, NT = 72, ND = 110, NB = 22, NPATH = 640, { PI, sin, cos, min, max, hypot, random } = Math;
 const rnd = (a, b) => a + random() * (b - a), C = (h) => new THREE.Color(h);
 const GOLD = C('#ffd27a'), WHITE = C('#fff4e2'), HOT = C('#ffb066'), GREEN = C('#6dff9e'), DUST = C('#a8957e'), SMOKE = C('#2a2624'), RED = C('#ff6a4a'), BLACK = C('#050505'), ASH = C('#8a7a66');
 const CC = Object.fromEntries(Object.entries(CHARS).map(([k, c]) => [k, C(c.color)]));
@@ -141,6 +141,14 @@ export class Fx {
       case 'extractStart': if (who) this.burst('ring', who.x, who.y + 0.05, who.z, acc, 0.8, { r0: 4.5, r1: 0.6, a: 1.1, ease: 1 }); return;
       case 'escape': if (who) { const { x, z } = who; this.burst('col', x, 0, z, WHITE, 1.6, { r0: 0.5, r1: 2.4, h0: 6, h1: 26, a: 1.4 }); this.burst('col', x, 0, z, acc, 2.4, { r0: 1.2, r1: 4, h0: 4, h1: 16, a: 1 }); this.burst('ring', x, 0.05, z, acc, 1.2, { r0: 0.4, r1: 9, a: 1.4 }); this.sparks(60, x, 1.2, z, 0, 0.9, 0, 9, acc, { kind: SHARD, size: 0.12, life: 1.5, g: 5 }); this.flash(x, 2, z, acc, 40, 3); } return;
       case 'heal': case 'pickup': if (who && !mine) for (let i = 0; i < 16; i++) this.p(SOFT, who.x + rnd(-0.4, 0.4), who.y + rnd(0.1, 1.4), who.z + rnd(-0.4, 0.4), 0, rnd(0.5, 1.4), 0, rnd(0.5, 1), 0.09, 0.02, GREEN, 0.9); return;
+      case 'mobSpawn': if (e.k === 'goblin') this.puff(8, e.x, 0.3, e.z, 1.3, 0.4, 1.4, C_MOSS, 0.5, 0.9, 0.7); return;
+      case 'mobHit': if (e.by !== undefined) { const y = e.k === 'boss' ? 1.7 : 0.8; this.sparks(6, e.x, y, e.z, 0, 0.4, 0, 3, e.k === 'boss' ? RED : LIME, { kind: SHARD, size: 0.055, life: 0.4 }); } return;
+      case 'mobDie': { const b = e.k === 'boss', c = b ? RED : LIME, y = b ? 1.5 : 0.7; this.sparks(b ? 60 : 20, e.x, y, e.z, 0, 0.5, 0, b ? 8 : 4.5, c, { kind: SHARD, size: b ? 0.13 : 0.08, life: b ? 1.3 : 0.7, g: 7 }); this.puff(b ? 16 : 6, e.x, y, e.z, b ? 3 : 1.4, 0.5, b ? 2.6 : 1.4, b ? SMOKE : C_MOSS, 0.5, 1.2, 1); this.burst('ring', e.x, 0.05, e.z, c, 0.6, { r0: 0.3, r1: b ? 8 : 2, a: 1 }); if (b) { this.burst('col', e.x, 0, e.z, GOLD, 1.6, { r0: 0.8, r1: 1.8, h0: 3, h1: 14, a: 1 }); this.flash(e.x, 2, e.z, GOLD, 34, 4); } return; }
+      case 'roar': this.burst('ring', e.x, 0.06, e.z, RED, 0.8, { r0: 0.6, r1: e.hot ? 5 : 9, a: 1 }); if (e.hot) this.puff(6, e.x, 0.2, e.z, 1.6, 0.4, 1.3, DUST, 0.4, 0.8, 0.4); return;
+      case 'charge': this.puff(12, e.x, 0.3, e.z, 2.6, 0.6, 2, DUST, 0.5, 1, 0.6); this.flash(e.x, 1.4, e.z, RED, 16, 6); return;
+      case 'slam': this.puff(18, e.x, 1, e.z, 3.2, 0.7, 2.6, DUST, 0.5, 1.4, 1.2); this.sparks(24, e.x, 1.4, e.z, 0, 0.6, 0, 7, HOT, { life: 0.5, size: 0.02 }); this.burst('ring', e.x, 0.05, e.z, DUST, 0.6, { r0: 0.5, r1: 6, a: 0.9 }); return;
+      case 'slide': if (who) { this.puff(mine ? 3 : 7, who.x, 0.1, who.z, 1.2, 0.25, 1, DUST, 0.32, 0.7, 0.15); this.sparks(mine ? 5 : 10, who.x, 0.08, who.z, -who.vx * 0.1, 0.5, -who.vz * 0.1, 3, HOT, { life: 0.3, size: 0.01 }); } return;
+      case 'walljump': if (who) { const x = who.x - (e.nx || 0) * 0.4, z = who.z - (e.nz || 0) * 0.4; this.puff(5, x, who.y + 0.3, z, 1, 0.2, 0.8, DUST, 0.35, 0.6, 0.2); this.sparks(8, x, who.y + 0.3, z, (e.nx || 0) * 0.8, 0.3, (e.nz || 0) * 0.8, 3.2, HOT, { life: 0.28, size: 0.01 }); } return;
       case 'throw': return;
       case 'land': if (who && !mine) this.puff(3, who.x, 0.08, who.z, 0.9, 0.2, 0.6, DUST, 0.22, 0.5, 0.1); return;
     }
@@ -205,6 +213,7 @@ export class Fx {
       if (d) { const n = min(10, Math.ceil(hypot(p.x - v.x, p.z - v.z) / 0.35)), c = CC.kite, L = hypot(p.vx, p.vz) || 1; for (let i = 0; i < n; i++) { const k = i / n, x = v.x + (p.x - v.x) * k, z = v.z + (p.z - v.z) * k; for (let j = 0; j < 3; j++) this.p(STREAK, x + rnd(-0.3, 0.3), p.y + rnd(0.15, 1.6), z + rnd(-0.3, 0.3), p.vx / L * 2, 0, p.vz / L * 2, rnd(0.25, 0.5), 0.02, 0.006, c, 0.9, 0, 3, 0.28); this.p(SOFT, x, p.y + 0.9, z, 0, 0, 0, 0.32, 0.8, 0.3, c, mine ? 0.12 : 0.35); } const nd = d - dt; if (nd > 0) this.dash.set(p.id, nd); else this.dash.delete(p.id); }
       v.x = p.x; v.z = p.z; if (!p.alive) continue; const inv = p.fx.invis > 0 && !mine; if (inv) continue; const acc = _c.set(playerColor(S, p));
       if (p.fx.over > 0 && hypot(p.vx, p.vz) > 2 && random() < dt * (mine ? 14 : 50)) this.p(STREAK, p.x + rnd(-0.3, 0.3), p.y + rnd(0.1, mine ? 0.7 : 1.6), p.z + rnd(-0.3, 0.3), -p.vx * 0.15, 0.2, -p.vz * 0.15, 0.4, 0.016, 0.005, CC.kite, 1, 0, 1, 0.35);
+      if (p.slide && p.y < 0.2 && random() < dt * (mine ? 12 : 40)) { this.p(PUFF, p.x + rnd(-0.2, 0.2), 0.08, p.z + rnd(-0.2, 0.2), -p.vx * 0.08, 0.25, -p.vz * 0.08, 0.6, 0.15, 0.7, DUST, 0.28, 0, 2); if (random() < 0.5) this.p(STREAK, p.x, 0.06, p.z, -p.vx * 0.2 + rnd(-1, 1), rnd(0.6, 1.8), -p.vz * 0.2 + rnd(-1, 1), 0.3, 0.012, 0.004, HOT, 1, 9, 1, 0.03); }
       if (p.fx.ghost > 0 && random() < dt * (mine ? 8 : 34)) this.p(SHARD, p.x + rnd(-0.35, 0.35), p.y + rnd(0.1, 1.7), p.z + rnd(-0.35, 0.35), rnd(-0.2, 0.2), rnd(0.1, 0.6), rnd(-0.2, 0.2), rnd(0.5, 1), 0.07, 0.01, CC.vesper, 0.8);
       if (p.fx.root > 0 && random() < dt * 26) this.p(SOFT, p.x + rnd(-0.5, 0.5), p.y + 0.05, p.z + rnd(-0.5, 0.5), 0, rnd(0.6, 1.4), 0, 0.7, 0.09, 0.02, CC.mora, 1);
       if (p.heal > 0 && !mine && random() < dt * 24) this.p(SOFT, p.x + rnd(-0.35, 0.35), p.y + rnd(0.2, 1.3), p.z + rnd(-0.35, 0.35), 0, 0.8, 0, 0.7, 0.08, 0.02, GREEN, 0.9);
@@ -217,11 +226,11 @@ export class Fx {
   }
   /** Línea de oro sobre el suelo hasta el objetivo. */
   thread(V, dt) {
-    const { S, me, world } = V, U = this.pathU, omni = me && me.fx.omni > 0, on = me && me.alive && S.phase === 'live' && (omni || me.items?.compass) && !V.local.spectating;
+    const { S, me, world } = V, U = this.pathU, omni = me && (me.fx.omni > 0 || me.fx.thread > 0), on = me && me.alive && S.phase === 'live' && hasThread(S, me) && !V.local.spectating;
     U.uA.value += ((on && this.pathN ? 1 : 0) - U.uA.value) * min(1, dt * 7); U.uB.value += ((omni ? 1 : 0) - U.uB.value) * min(1, dt * 7); this.path.visible = U.uA.value > 0.02; if (!on) { this.pathT = 0; return; }
     U.uMe.value.set(me.x, 0, me.z); this.pathT -= dt; if (this.pathT > 0) return; this.pathT = 0.33;
     const o = objective(S, world, me); if (!o) { this.pathN = 0; return; }
-    const R = world.path(me, o, 90), pts = this.pts; pts.length = 0; pts.push(me.x, me.z); for (const q of R) pts.push(q.x, q.z);
+    const R = world.path(me, o, 220), pts = this.pts; pts.length = 0; pts.push(me.x, me.z); for (const q of R) pts.push(q.x, q.z);
     // recorta el primer zigzag si ya vamos hacia la segunda celda
     if (R.length > 1 && hypot(R[1].x - me.x, R[1].z - me.z) < hypot(R[1].x - R[0].x, R[1].z - R[0].z) + 0.2 && world.los({ x: me.x, y: 0.6, z: me.z }, { x: R[1].x, y: 0.6, z: R[1].z })) pts.splice(2, 2);
     const w = omni ? 0.24 : 0.17, P = this.pp, Q = this.pu, n = pts.length / 2; let k = 0, len = 0, px = pts[0], pz = pts[1], tx = 0, tz = 1;
@@ -232,4 +241,4 @@ export class Fx {
     put(pts[n * 2 - 2], pts[n * 2 - 1]); this.pathN = k; this.pg.setDrawRange(0, (k - 1) * 6); P.needsUpdate = Q.needsUpdate = true;
   }
 }
-const _c = new THREE.Color(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), C_MOSS = C('#31451c'), C_NOX = C('#3a1526'), C_VES = C('#2b2348');
+const _c = new THREE.Color(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), LIME = C('#b9e04a'), C_MOSS = C('#31451c'), C_NOX = C('#3a1526'), C_VES = C('#2b2348');

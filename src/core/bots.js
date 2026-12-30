@@ -1,7 +1,8 @@
 // Rivales controlados por la máquina. Usan el mismo cuerpo, la misma arma y las mismas órdenes que un humano,
 // y solo la información que un humano tendría: lo que ven, lo que oyen, revelados, marcado y haces de luz.
-import { WEAPONS, ITEMS, CHARS, MOVE, MELEE, NADE, CELL, N } from './config.js';
-import { idx, worldToCell, cellToWorld, DIRS, inGrid, edgeBetween } from './maze.js';
+import { WEAPONS, ITEMS, CHARS, MOVE, MELEE, NADE } from './config.js';
+import { DIRS } from './maze.js';
+import { hazardAt } from './supermaze.js';
 import { makeBody, stepBody, startDash, speedMul } from './body.js';
 import { Gun, resolveShot } from './gun.js';
 import { yawTo, wrapAngle, dist2d } from './world.js';
@@ -51,11 +52,14 @@ export class BotBrain {
     this.stuckAt = { x: p.x, z: p.z, t: this.match.now }; this.farAt = { ...this.stuckAt }; this.stuckN = 0; this.unstick = 0;
     this.hpSeen = p.hp + p.armor; this.hurtAt = -9; this.quietUntil = 0; this.nextShot = 0; this.nextNade = 0;
     this.pending = null; this.wander = null; this.wanderUntil = 0; this.tookAt = -9; this.carry = 0;
+    this.slideTo = 0; this.nextSlide = this.match.now + 1.5;
     this.gun.refill();
   }
 
   get T() { return this.match.now; }
+  get eye() { return this.b.low ? MOVE.eyeLow : EYE; }
   get world() { return this.match.world; }
+  get g() { return this.match.world.g; }
 
   // ================= bucle =================
   update(dt) {
@@ -66,7 +70,7 @@ export class BotBrain {
     if (!p.alive) return;
     this.shop(p);
     if (p.primary && this.owned !== p.primary) { this.owned = p.primary; this.gun.set(p.primary); }
-    if (m.phase !== 'live') { p.vx = p.vz = 0; p.ads = p.walk = p.reloading = false; this.b.vx = this.b.vz = 0; return; }
+    if (m.phase !== 'live') { p.vx = p.vz = 0; p.ads = p.walk = p.low = p.slide = p.reloading = false; this.b.vx = this.b.vz = 0; return; }
     this.sync(p);
     const over = p.fx.over > 0;
     this.gun.update(dt, over ? CHARS.kite.ult.rate : 1);
@@ -79,11 +83,12 @@ export class BotBrain {
     const t = this.tgt;
     this.aim(p, t, dt);
     const move = this.steer(p, t, dt);
+    if (m.maze && p.fx.ghost <= 0) this.hazard(move);
     this.handleGun(p, t, dt);
 
     // La orden de movimiento está en ejes del mundo: se pasa a los ejes de la mirada, como un teclado
     const s = Math.sin(this.b.yaw), c = Math.cos(this.b.yaw);
-    this.input = { mx: move.x * c - move.z * s, mz: -move.x * s - move.z * c, jump: move.jump, walk: move.walk, ads: this.ads > 0 };
+    this.input = { mx: move.x * c - move.z * s, mz: -move.x * s - move.z * c, jump: move.jump, tap: move.jump, crouch: move.walk || this.sliding(p, t, move), sprint: !t && !move.walk, ads: this.ads > 0 };
     if (this.wantDash && p.char === 'kite' && p.cd <= 0 && p.fx.root <= 0 && Math.hypot(move.x, move.z) > 0.3) {
       startDash(this.b, this.input);
       m.cmd(this.id, { c: 'q', yaw: r2(this.b.yaw) });
@@ -98,6 +103,18 @@ export class BotBrain {
     this.checkStuck(p, move);
   }
 
+  /** De vez en cuando se tira al suelo: bajo fuego para esquivar, o en un tramo recto para ganar tiempo. */
+  sliding(p, t, move) {
+    const T = this.T, b = this.b;
+    if (T < this.slideTo) return true;
+    if (this.skill === 0 || T < this.nextSlide || !b.onGround || Math.hypot(b.vx, b.vz) < MOVE.slideStart + 0.4 || Math.hypot(move.x, move.z) < 0.5) return false;
+    this.nextSlide = T + 2.2 + this.rng.next() * 3;
+    const far = this.wp && dist2d(this.wp, b) > 9, dodge = t && !t.e && T - this.hurtAt < 0.7;
+    if (!(dodge || (!t && far)) || !this.rng.chance(this.k.wit * 0.7)) return false;
+    this.slideTo = T + (dodge ? 0.5 : 0.8);
+    return true;
+  }
+
   newRound(p) {
     this.round = this.match.round; this.owned = null; this.spots = null;
     this.gun = new Gun('pulse');
@@ -105,6 +122,7 @@ export class BotBrain {
     this.shopAt = this.T + this.match.phaseLeft() * (0.1 + this.rng.next() * 0.5);
     this.brave = 0.3 + this.rng.next() * 0.7;
     this.visited = new Map();
+    this.seenCells = new Set(); this.exitSeen = false; this.home = this.rng.next() * Math.PI * 2; // rumbo por el que le da por explorar
     this.taste = Array.from({ length: 5 }, () => this.rng.next() * 6); // cada ronda, sus manías: no todos eligen la misma ruta
   }
 
@@ -116,7 +134,7 @@ export class BotBrain {
     const b = this.b;
     this.lx = p.x = b.x; this.lz = p.z = b.z;
     p.y = b.y; p.yaw = b.yaw; p.pitch = b.pitch; p.vx = b.vx; p.vz = b.vz;
-    p.ads = this.ads > 0.1; p.walk = !!this.input.walk; p.reloading = this.gun.reloading > 0; p.weapon = this.gun.id;
+    p.ads = this.ads > 0.1; p.low = b.low; p.slide = b.slide; p.walk = b.low && !b.slide; p.reloading = this.gun.reloading > 0; p.weapon = this.gun.id;
   }
 
   // ================= tienda =================
@@ -141,12 +159,12 @@ export class BotBrain {
     if (R.chance(0.65) && p.items.medkit < 1) buy('medkit');
     if (R.chance(0.45) && p.items.nade < 1) buy('nade');
     if (cash() > 1500) { if (R.chance(0.5)) buy('medkit'); if (R.chance(0.4)) buy('nade'); }
-    if (cash() > 1200 && this.skill < 2 && R.chance(0.4)) buy(R.chance(0.5) ? 'map' : 'compass');
+    if (!m.maze && cash() > 1200 && this.skill < 2 && R.chance(0.4)) buy(R.chance(0.5) ? 'map' : 'compass');
   }
 
   // ================= sentidos =================
   see(p) {
-    const m = this.match, T = this.T, b = this.b, eye = { x: b.x, y: b.y + EYE, z: b.z };
+    const m = this.match, T = this.T, b = this.b, eye = { x: b.x, y: b.y + this.eye, z: b.z };
     const blind = p.fx.blind > 0;
     const look = (o, e) => {
       const d = dist2d(o, b), old = this.mem.get(o.id);
@@ -154,9 +172,9 @@ export class BotBrain {
       const hidden = !e && ((o.fx.invis > 0 && !(o.rev[p.team] > 0 || o.marked)) || o.fx.ghost > 0);
       const off = Math.abs(wrapAngle(yawTo(o.x - b.x, o.z - b.z) - b.yaw));
       let vis = false;
-      if (!hidden && (off < (old?.vis ? 1.25 : 0.95) || d < 2.5)) {
-        const y = e ? 0 : o.y;
-        vis = this.world.los(eye, { x: o.x, y: y + 1.3, z: o.z }) || (this.skill > 0 && this.world.los(eye, { x: o.x, y: y + 1.7, z: o.z }));
+      if (!hidden && (off < (old?.vis ? 1.25 : 0.95) || d < 2.5) && d < 60) {
+        const y = e ? 0 : o.y, h = o.low && !e ? 0.62 : 1; // agachado tras una caja no se le ve
+        vis = this.world.los(eye, { x: o.x, y: y + 1.3 * h, z: o.z }) || (this.skill > 0 && this.world.los(eye, { x: o.x, y: y + 1.7 * h, z: o.z }));
       }
       let r = old;
       if (vis || known) {
@@ -186,6 +204,10 @@ export class BotBrain {
       look(o, null);
     }
     for (const e of m.ents) if (e.kind === 'decoy' && m.byId.get(e.owner).team !== p.team) look(e, e);
+    if (m.mobs) for (const o of m.mobs.list) { // los monstruos solo cuentan de cerca
+      if (!o.on) { if (this.mem.get(o.id)) this.mem.delete(o.id); continue; }
+      if (dist2d(o, b) < (o.type === 'boss' ? 20 : 15)) look(o, o); else { const r = this.mem.get(o.id); if (r) r.vis = r.live = false; }
+    }
     this.trapSeen = null;
     for (const e of m.ents) if (e.kind === 'trap' && !e.dead && m.byId.get(e.owner).team !== p.team && dist2d(e, b) < 5.5) {
       e.seenBy ??= {};
@@ -195,10 +217,10 @@ export class BotBrain {
     // Elección de blanco
     let best = null, bs = 1e9;
     for (const [id, r] of this.mem) {
-      if (r.e && (r.e.dead || !m.ents.includes(r.e) || T - r.first > this.k.doubt + (r.rnd ??= this.rng.next()))) { if (r.e.dead || !m.ents.includes(r.e)) this.mem.delete(id); r.vis = false; continue; }
+      if (r.e && r.e.kind !== 'mob' && (r.e.dead || !m.ents.includes(r.e) || T - r.first > this.k.doubt + (r.rnd ??= this.rng.next()))) { if (r.e.dead || !m.ents.includes(r.e)) this.mem.delete(id); r.vis = false; continue; }
       if (T - r.t > 9) { this.mem.delete(id); continue; }
       if (!r.vis) continue;
-      const s = dist2d(r, b) - (this.tgt === r ? 5 : 0) - (!r.e && r.o.marked ? 12 : 0) - (!r.e ? m.carried(r.o) * 2 : 0);
+      const s = dist2d(r, b) - (this.tgt === r ? 5 : 0) - (!r.e && r.o.marked ? 12 : 0) - (!r.e ? m.carried(r.o) * 2 : 0) + (r.e?.kind === 'mob' && r.e.type === 'boss' ? 8 : 0);
       if (s < bs) { bs = s; best = r; }
     }
     if (best && best !== this.tgt) {
@@ -223,7 +245,7 @@ export class BotBrain {
   }
 
   /** Rival recordado más cercano (visto u oído hace menos de `age` s). */
-  threat(age = 4) {
+  threat(age = 4) { // solo rivales: r.e son señuelos y monstruos
     let best = null, bd = 1e9;
     for (const r of this.mem.values()) if (!r.e && this.T - r.t < age) { const d = dist2d(r, this.b); if (d < bd) { bd = d; best = r; } }
     return best;
@@ -239,9 +261,9 @@ export class BotBrain {
     this.goal = { kind, x, z, ...extra };
   }
   randomCell(r) {
-    const [cx, cy] = worldToCell(this.b.x, this.b.z), f = this.world.field(this.b.x, this.b.z), o = [];
-    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (inGrid(x, y) && f[idx(x, y)] >= 2 && f[idx(x, y)] <= r + 1) o.push([x, y]);
-    return o.length ? cellToWorld(...this.rng.pick(o)) : { x: this.b.x, z: this.b.z };
+    const [cx, cy] = this.g.worldToCell(this.b.x, this.b.z), f = this.world.field(this.b.x, this.b.z), o = [];
+    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (this.g.inGrid(x, y) && f[this.g.idx(x, y)] >= 2 && f[this.g.idx(x, y)] <= r + 1) o.push([x, y]);
+    return o.length ? this.g.cellToWorld(...this.rng.pick(o)) : { x: this.b.x, z: this.b.z };
   }
   /** Sitios de una sala de salida: el más resguardado y los que vigilan las entradas. */
   gateSpots(i) {
@@ -250,7 +272,7 @@ export class BotBrain {
     const w = this.world, g = w.maze.gates[i], doors = [], c = [];
     for (let y = g.y0; y <= g.y1; y++) for (let x = g.x0; x <= g.x1; x++) for (const [dx, dy] of DIRS) {
       const nx = x + dx, ny = y + dy;
-      if (inGrid(nx, ny) && w.maze.room[idx(nx, ny)] !== g.id && !w.edgeClosed(edgeBetween(x, y, nx, ny))) doors.push(cellToWorld(nx, ny));
+      if (this.g.inGrid(nx, ny) && w.maze.room[this.g.idx(nx, ny)] !== g.id && !w.edgeClosed(this.g.edgeBetween(x, y, nx, ny))) doors.push(this.g.cellToWorld(nx, ny));
     }
     for (let a = -2; a <= 2; a++) for (let b = -1; b <= 1; b++) {
       const u = a * 3.1, v = b * 3.7, q = { x: g.x + g.nx * v - g.nz * u, y: 0, z: g.z + g.nz * v + g.nx * u }; // a lo ancho y a lo hondo, igual en las cuatro
@@ -274,6 +296,7 @@ export class BotBrain {
     const here = w.roomAt(b.x, b.z), atGate = gate && here === gate.id;
     const D = (q) => w.pathDist(b, q);
     if (T < this.wanderUntil && this.wander) return this.setGoal('roam', this.wander.x, this.wander.z);
+    if (m.maze) return this.explore(p, D);
 
     // 1. Puedo escapar
     if (gate && mine > 0 && pool >= m.need) {
@@ -330,6 +353,44 @@ export class BotBrain {
     const s = spots.map((q) => ({ q, c: D(q) + (T - (this.visited.get(q.id) ?? -60) < 35 ? 90 : 0) + R.next() * 30 })).sort((a, c) => a.c - c.c)[0].q;
     this.setGoal('roam', s.x, s.z);
   }
+  /** Super Maze: busca la salida como un humano, recordando por dónde ha pasado y qué pasillos ha visto. */
+  explore(p, D) {
+    const m = this.match, w = this.world, b = this.b, T = this.T, { N } = this.g, seen = this.seenCells, [cx, cy] = this.g.worldToCell(b.x, b.z), exit = m.exit();
+    const mark = (x, y) => { seen.add(y * N + x); if (w.maze.room[y * N + x] === 'gate0') this.exitSeen = true; };
+    mark(cx, cy);
+    for (const [dx, dy] of DIRS) for (let k = 1, x = cx, y = cy; k <= 4; k++) { if (!this.g.inGrid(x + dx, y + dy) || w.edgeClosed(this.g.edgeBetween(x, y, x + dx, y + dy))) break; x += dx; y += dy; mark(x, y); }
+    if (this.exitSeen || m.gate >= 0 || p.fx.thread > 0) return this.setGoal('exit', exit.x, exit.z);
+    if (p.hp < 55 && !p.items.medkit) { const v = this.vial(D, 25); if (v) return this.setGoal('heal', v.x, v.z); }
+    const th = this.threat(3);
+    if (th && !th.vis && p.hp > 55 && this.brave > 0.6 && dist2d(th, b) < 16 && T - th.t > 0.15) return this.setGoal('chase', th.x, th.z);
+    if (this.goal?.kind === 'roam' && dist2d(this.goal, b) > 2.5 && !this.goalFail && !seen.has(this.g.idx(...this.g.worldToCell(this.goal.x, this.goal.z)))) return;
+    this.goalFail = false;
+    const f = w.field(b.x, b.z), hx = Math.cos(this.home), hy = Math.sin(this.home); let best = -1, bs = 1e9;
+    for (let c = 0; c < N * N; c++) {
+      if (seen.has(c) || f[c] < 0) continue;
+      const x = c % N, y = (c / N) | 0, out = Math.max(Math.abs(x - this.g.C), Math.abs(y - this.g.C)); // la salida está en el borde
+      const s = f[c] * 1.0 - out * (this.skill > 1 ? 0.3 : 0.1) - ((x - cx) * hx + (y - cy) * hy) * 0.15 + (w.maze.room[c]?.startsWith('lair') ? 5 : 0);
+      if (s < bs) { bs = s; best = c; }
+    }
+    if (best < 0) { seen.clear(); return; } // los muros han cambiado y no queda nada nuevo: vuelta a empezar
+    const q = this.g.cellToWorld(best % N, (best / N) | 0); this.setGoal('roam', q.x, q.z);
+  }
+  /** ¿Pisar ahí ahora duele? Espera a que bajen los pinchos y salta las sierras. */
+  hazard(out) {
+    const b = this.b, t = this.T, v = Math.max(3, Math.hypot(b.vx, b.vz));
+    for (const h of this.world.maze.hazards) {
+      const dx = h.x - b.x, dz = h.z - b.z, d = Math.hypot(dx, dz);
+      if (d > 5.5) continue;
+      if (h.kind === 'saw') { const s = hazardAt(h, t + 0.2), sx = s.x - b.x, sz = s.z - b.z, L = Math.hypot(sx, sz); if (L < 3 && (sx * out.x + sz * out.z) > 0 && b.onGround && this.sawJump(h)) out.jump = true; continue; }
+      if (Math.max(Math.abs(dx), Math.abs(dz)) < 1.8 || (dx * out.x + dz * out.z) / d < 0.5) continue; // ya dentro: salir cuanto antes
+      if (this.careless(h)) continue;
+      const near = Math.max(Math.abs(dx), Math.abs(dz)) - 1.75, a = hazardAt(h, t + near / v), z = hazardAt(h, t + (near + 3.8) / v);
+      if (near < 1.2 && (a.on || z.on || hazardAt(h, t).on)) { out.x = out.z = 0; out.jump = false; out.wait = true; }
+    }
+  }
+  careless(h) { this.fool ??= new Map(); if (!this.fool.has(h.id) || this.T - this.fool.get(h.id).t > 6) this.fool.set(h.id, { t: this.T, v: this.rng.chance(1 - this.k.wit) }); return this.fool.get(h.id).v; }
+  sawJump(h) { return !this.careless(h); }
+
   guard(p, atGate, D) {
     const s = this.gateSpots(this.match.gate).all;
     if (!this.holdAt || this.T > this.holdAt) { this.holdAt = this.T + 1.8 + this.rng.next() * 2; this.holdI = this.rng.int(s.length); }
@@ -344,13 +405,13 @@ export class BotBrain {
 
   /** Celda cercana fuera de la vista de `from`. */
   cover(from) {
-    const w = this.world, b = this.b, f = w.field(b.x, b.z), [cx, cy] = worldToCell(b.x, b.z);
+    const w = this.world, b = this.b, f = w.field(b.x, b.z), [cx, cy] = this.g.worldToCell(b.x, b.z);
     let best = null, bs = 1e9;
     for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 3; x++) {
-      if (!inGrid(x, y)) continue;
-      const d = f[idx(x, y)];
+      if (!this.g.inGrid(x, y)) continue;
+      const d = f[this.g.idx(x, y)];
       if (d < 0 || d > 4) continue;
-      const q = cellToWorld(x, y), s = d * 5 - Math.min(20, dist2d(q, from)) * 0.8 + (dist2d(q, from) < dist2d(b, from) - 2 ? 12 : 0);
+      const q = this.g.cellToWorld(x, y), s = d * 5 - Math.min(20, dist2d(q, from)) * 0.8 + (dist2d(q, from) < dist2d(b, from) - 2 ? 12 : 0);
       if (s >= bs) continue;
       if (w.los({ x: from.x, y: EYE, z: from.z }, { x: q.x, y: 1.3, z: q.z })) continue;
       bs = s; best = q;
@@ -412,7 +473,7 @@ export class BotBrain {
     else if (this.gas && g?.kind !== 'extract' && g?.kind !== 'chase') {
       const e = this.match.ents.find((e) => e.kind === 'miasma');
       if (e) { if (!this.gasOut || T > this.gasT) { this.gasT = T + 2; this.gasOut = this.randomCell(4); } dest = this.gasOut; }
-    } else if (fight && p.fx.ghost <= 0 && !(g?.kind === 'extract' || (g?.kind === 'sigil' && Math.hypot(g.x - b.x, g.z - b.z) < 7) || g?.kind === 'heal' && p.hp < 40)) return this.duel(p, t, d, out);
+    } else if (fight && p.fx.ghost <= 0 && !(g?.kind === 'extract' || (g?.kind === 'exit' && (this.match.gate >= 0 || p.fx.thread > 0 || g.near)) || (t.e?.type === 'boss' && (p.hp < 60 || !p.primary)) || (g?.kind === 'sigil' && Math.hypot(g.x - b.x, g.z - b.z) < 7) || g?.kind === 'heal' && p.hp < 40)) return this.duel(p, t, d, out);
     if (this.via) { if (Math.hypot(this.via.x - b.x, this.via.z - b.z) < 1.5) { this.via = null; this.nextPath = 0; } else dest = this.via; }
     if (!dest) return out;
 
@@ -458,6 +519,7 @@ export class BotBrain {
 
   checkStuck(p, move) {
     const T = this.T, b = this.b, s = this.stuckAt;
+    if (move.wait) { s.t = this.farAt.t = T; return; }
     const wants = Math.hypot(move.x, move.z) > 0.4 && p.fx.root <= 0 && !this.block;
     if (!wants || Math.hypot(b.x - s.x, b.z - s.z) > 0.7) { s.x = b.x; s.z = b.z; s.t = T; if (wants) this.stuckN = 0; }
     else if (T - s.t > 0.75) {
@@ -492,7 +554,8 @@ export class BotBrain {
       this.aimX += (tx - this.aimX) * f; this.aimZ += (tz - this.aimZ) * f;
       const lead = t.e ? 0 : k.lag * 0.7, ax = this.aimX + (t.o?.vx || 0) * lead - b.x, az = this.aimZ + (t.o?.vz || 0) * lead - b.z;
       yaw = yawTo(ax, az) + this.errY;
-      pitch = Math.atan2(ty + (this.aimHead ? 1.56 : 1.12) - b.y - EYE, Math.hypot(ax, az)) + this.errP;
+      const lowK = t.o?.low && !t.e ? MOVE.lowH / MOVE.height : 1;
+      pitch = Math.atan2(ty + (t.e?.kind === 'mob' ? t.e.h * 0.55 : (this.aimHead ? 1.56 : 1.12) * lowK) - b.y - this.eye, Math.hypot(ax, az)) + this.errP;
     } else {
       const th = this.threat(2.5);
       if (this.look && T < this.look.until) yaw = yawTo(this.look.x - b.x, this.look.z - b.z);
@@ -553,7 +616,7 @@ export class BotBrain {
     if (t) {
       if (T < t.reactAt) return;
       const o = t.e || t.o, dd = Math.max(0.5, dist2d(o, b));
-      const offY = Math.abs(wrapAngle(yawTo(o.x - b.x, o.z - b.z) - b.yaw)), offP = Math.abs(Math.atan2((t.e ? 0 : t.o.y) + 1.1 - b.y - EYE, dd) - b.pitch);
+      const offY = Math.abs(wrapAngle(yawTo(o.x - b.x, o.z - b.z) - b.yaw)), offP = Math.abs(Math.atan2((t.e ? 0 : t.o.y) + (t.e?.kind === 'mob' ? t.e.h * 0.55 : t.o?.low && !t.e ? 0.75 : 1.1) - b.y - this.eye, dd) - b.pitch);
       const sharp = W.scope ? 0.9 : 1.7;
       if (offY > Math.max(0.42 / dd * sharp, 0.012) || offP > 0.85 / dd * 1.3) return;
       if (g.id === 'thunder' && dd > 13) return;
@@ -572,8 +635,10 @@ export class BotBrain {
     const m = this.match, g = this.gun, b = this.b, targets = [];
     for (const o of m.players) if (o.alive && o.team !== p.team && o.fx.ghost <= 0) targets.push(o);
     for (const e of m.ents) if (!e.dead && (e.kind === 'decoy' || e.kind === 'trap') && m.byId.get(e.owner).team !== p.team) targets.push(e.kind === 'trap' ? { id: e.id, x: e.x, y: 0, z: e.z, r: 0.55, h: 0.4 } : { id: e.id, x: e.x, y: 0, z: e.z });
-    const ads = this.ads > 0.15, o = { x: b.x, y: b.y + EYE, z: b.z };
-    const dirs = g.fire(b.yaw, b.pitch, g.spread(ads, Math.hypot(b.vx, b.vz), b.onGround), this.rng.next);
+    b.lock = MOVE.sprintLock;
+    if (m.mobs) for (const o of m.mobs.list) if (o.on) targets.push(o);
+    const ads = this.ads > 0.15, o = { x: b.x, y: b.y + this.eye, z: b.z };
+    const dirs = g.fire(b.yaw, b.pitch, g.spread(ads, Math.hypot(b.vx, b.vz), b.onGround, b.low), this.rng.next);
     const res = resolveShot(this.world, o, dirs, targets);
     m.cmd(this.id, {
       c: 'fire', w: g.id, o: [r2(o.x), r2(o.y), r2(o.z)],
@@ -608,7 +673,7 @@ export class BotBrain {
       t, near, dn, dt: t ? dist2d(t, this.b) : 99, hurt: T - this.hurtAt < 0.6, g: this.goal,
       dg: this.goal ? this.world.pathDist(this.b, this.goal) : 0,
       foeMarked: m.players.some((o) => o.team !== p.team && o.alive && o.marked),
-      inGate: m.gate >= 0 && this.world.roomAt(this.b.x, this.b.z) === this.world.maze.gates[m.gate].id,
+      inGate: !m.maze && m.gate >= 0 && this.world.roomAt(this.b.x, this.b.z) === this.world.maze.gates[m.gate].id,
       real: t && !t.e,
     };
     const q = p.cd <= 0 && p.fx.root <= 0, x = p.ult >= CHARS[p.char].ult.cost;
@@ -625,11 +690,11 @@ export class BotBrain {
     const w = this.world, b = this.b, K = CHARS.vesper.q;
     if (x && c.g && !c.real) {
       const flat = Math.hypot(c.g.x - b.x, c.g.z - b.z);
-      if (flat > 12 && flat < 34 && c.dg - flat > (p.marked ? 8 : 22) && (p.marked || c.foeMarked || (this.carry > 0 && c.g.kind === 'sigil'))) return this.x();
+      if (flat > 12 && flat < 34 && c.dg - flat > (p.marked ? 8 : 22) && (p.marked || c.foeMarked || c.g.kind === 'exit' || (this.carry > 0 && c.g.kind === 'sigil'))) return this.x();
     }
     if (x && p.marked && p.hp < 50 && c.real && !c.inGate) return this.x();
     if (!q) return;
-    const [cx, cy] = worldToCell(b.x, b.z);
+    const [cx, cy] = this.g.worldToCell(b.x, b.z);
     if (c.real && p.hp < 45 && c.hurt && !c.inGate) { // huir por el muro
       for (const [dx, dy] of DIRS) {
         const yaw = yawTo(dx, dy), to = w.phaseTarget(b, yaw, K.reach, K.depth);
@@ -638,12 +703,12 @@ export class BotBrain {
       return;
     }
     if (!c.g || c.t || c.dg < 18) return;
-    const f = w.field(c.g.x, c.g.z), here = f[idx(cx, cy)];
+    const f = w.field(c.g.x, c.g.z), here = f[this.g.idx(cx, cy)];
     let best = null, bg = 2;
     for (const [dx, dy] of DIRS) {
       const nx = cx + dx, ny = cy + dy;
-      if (!inGrid(nx, ny) || !w.edgeClosed(edgeBetween(cx, cy, nx, ny))) continue;
-      const gain = here - f[idx(nx, ny)] - 1;
+      if (!this.g.inGrid(nx, ny) || !w.edgeClosed(this.g.edgeBetween(cx, cy, nx, ny))) continue;
+      const gain = here - f[this.g.idx(nx, ny)] - 1;
       if (gain > bg && w.phaseTarget(b, yawTo(dx, dy), K.reach, K.depth)) { bg = gain; best = yawTo(dx, dy); }
     }
     if (best !== null) this.pending = { yaw: best, until: this.T + 0.5 };
@@ -692,8 +757,8 @@ export class BotBrain {
     if (c.real && c.dt < 11 && (this.T < this.fleeUntil || c.dt < 6 || p.hp < 55)) return this.q(this.yawToT(c.t));
     if (this.T - this.tookAt < 0.8) return this.q(this.b.yaw);
     // En cuellos de botella: la entrada de una sala, cuando sobra un cepo
-    const [cx, cy] = worldToCell(this.b.x, this.b.z), r = this.world.maze.room;
-    if (!c.t && traps.length < CHARS.mora.q.max && !r[idx(cx, cy)] && DIRS.some(([dx, dy]) => inGrid(cx + dx, cy + dy) && /^(shrine|heart|gate)/.test(r[idx(cx + dx, cy + dy)] || '') && !this.world.edgeClosed(edgeBetween(cx, cy, cx + dx, cy + dy)))) this.q(this.b.yaw + Math.PI);
+    const [cx, cy] = this.g.worldToCell(this.b.x, this.b.z), r = this.world.maze.room;
+    if (!c.t && traps.length < CHARS.mora.q.max && !r[this.g.idx(cx, cy)] && DIRS.some(([dx, dy]) => this.g.inGrid(cx + dx, cy + dy) && /^(shrine|heart|gate)/.test(r[this.g.idx(cx + dx, cy + dy)] || '') && !this.world.edgeClosed(this.g.edgeBetween(cx, cy, cx + dx, cy + dy)))) this.q(this.b.yaw + Math.PI);
   }
 
   nox(p, q, x, c) {

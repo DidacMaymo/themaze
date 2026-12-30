@@ -434,7 +434,7 @@ export class CharRig {
       this.sil.boundingSphere = this.skin.boundingSphere; this.sil.renderOrder = 5; this.sil.visible = false; this.root.add(this.sil);
     }
     this.phase = Math.random() * 6; this.t = Math.random() * 10; this.run = 0; this.mx = 0; this.mz = -1; this.hy = 0; this.air = 0; this.ads = 0; this.pitch = 0; this.y0 = 0;
-    this.recoil = 0; this.act = null; this.actT = 0; this.rel = 0; this.relT = 0; this.flinch = 0; this.lx = 0; this.lz = 0; this.dead = 0; this.fall = 1;
+    this.recoil = 0; this.act = null; this.actT = 0; this.rel = 0; this.relT = 0; this.flinch = 0; this.lx = 0; this.lz = 0; this.dead = 0; this.fall = 1; this.low = 0; this.sl = 0;
     this.ch = [0, 0, 0]; this.cv = [0, 0, 0]; this.cs = 0; this.muzzle = new THREE.Vector3(); this.pose = null;
     this.setWeapon('pulse'); this.setVeil(false);
   }
@@ -458,17 +458,18 @@ export class CharRig {
     this.recoil = damp(this.recoil, 0, 13, dt); this.flinch = damp(this.flinch, 0, 9, dt); u.uFlash.value = damp(u.uFlash.value, 0, 14, dt); this.swap = damp(this.swap || 0, 0, 9, dt);
     if (s.reloading && !this.rel) this.relT = 0; this.rel = damp(this.rel, s.reloading ? 1 : 0, 14, dt); if (s.reloading) this.relT += dt; else if (this.rel < 0.02) this.rel = 0;
     if (this.act && (this.actT += dt) > 0.6) this.act = null;
-    const R = this.run, W = min(1, R * 1.6), cyc = 1.15 + 1.45 * R; this.phase = (this.phase + dt * sp / cyc) % 1;
+    this.low = damp(this.low, s.low ? 1 : 0, 13, dt); this.sl = damp(this.sl, s.slide ? 1 : 0, 14, dt); const sl = this.sl;
+    const R = this.run * (1 - 0.85 * sl), W = min(1, R * 1.6) * (1 - sl), cyc = 1.15 + 1.45 * R; this.phase = (this.phase + dt * sp / cyc) % 1;
     const D = this.dead ? min(1, (this.dead += dt) / 0.7) : 0, De = D * D * (3 - 2 * D);
     const ph = this.phase * PI * 2, idle = 1 - W, br = sin(t * 1.9);
     // --- cadera ---
     let ang = Math.atan2(-this.mx, -this.mz); const backw = abs(ang) > 1.75; if (backw) ang -= Math.sign(ang) * PI;
     this.hy = damp(this.hy, max(-0.95, min(0.95, ang)) * W, 12, dt);
-    const stance = 0.3 + bulk * 0.05, bob = abs(sin(ph)) * 0.05 * W, crouch = 0.035 * W + 0.02 * idle + this.air * -0.02 + this.ads * 0.02;
+    const stance = 0.3 + bulk * 0.05, bob = abs(sin(ph)) * 0.05 * W, crouch = 0.035 * W + 0.02 * idle + this.air * -0.02 + this.ads * 0.02 + this.low * 0.36 + sl * 0.16;
     const hipY = J.hips[1] - 0.02 - crouch + bob * R + br * 0.004 * idle;
     b.hips.position.set(sin(ph) * 0.018 * W, hipY - De * (hipY - 0.2), De * 0.12 * this.fall);
     const lean = (this.def.lean || 0) + 0.09;
-    eul.set(-this.mz * -lean * R * 1.5 - De * 1.25 * -this.fall, this.hy - 0.28 * idle * (this.pose ? 0.3 : 1), -this.mx * lean * R * 1.1 + De * 0.25 + cos(ph) * 0.05 * W, 'YXZ');
+    eul.set(-this.mz * (sl * 0.55 - this.low * (1 - sl) * 0.3 - lean * R * 1.5) - De * 1.25 * -this.fall, this.hy - 0.28 * idle * (this.pose ? 0.3 : 1), -this.mx * lean * R * 1.1 + De * 0.25 + cos(ph) * 0.05 * W, 'YXZ');
     b.hips.quaternion.setFromEuler(eul); qHips.copy(b.hips.quaternion);
     // --- torso hacia la mira ---
     const blade = -0.34 * (1 - this.ads * 0.25) * (this.w.two ? 1 : 0.55), P = this.pitch * (1 - De), tw = blade + sin(ph) * 0.07 * W;
@@ -490,6 +491,7 @@ export class CharRig {
       t1.set(sg * (J.thighR[0] + 0.03 * idle + 0.0) + this.mx * a * amp, 0.092 + h * lift, this.mz * a * amp + (k ? -0.12 : 0.1) * idle * (this.pose ? 0.6 : 1) - 0.01);
       // en el aire recoge las piernas
       t1.lerp(t2.set(sg * 0.13, k ? 0.38 : 0.22, k ? -0.12 : 0.2), this.air * 0.85);
+      if (sl > 0.01) t1.lerp(t2.set(sg * 0.12 + this.mx * (k ? 0.72 : 0.4), k ? 0.12 : 0.1, this.mz * (k ? 0.72 : 0.4)), sl); // barrido: una pierna estirada y otra recogida
       if (De) { t1.lerp(t2.set(sg * (0.2 + k * 0.1), 0.12, (k ? 0.25 : -0.35) * 1), De); }
       t2.set(sg * (0.12 + stance * 0.35 * idle), 0, -1); eul.set(0, this.hy, 0); t2.applyEuler(eul); pHand.copy(t1); pTmp.y = max(pTmp.y, 0.1);
       ik(th, b['shin' + sd], pTmp, pHand, TH, SH, pole.copy(t2), -1, qHips);

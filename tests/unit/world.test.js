@@ -3,7 +3,7 @@ import { generateMaze } from '../../src/core/maze.js';
 import { World, dirFrom, dist2d } from '../../src/core/world.js';
 import { makeBody, stepBody, startDash, speedMul } from '../../src/core/body.js';
 import { makeRng } from '../../src/core/rng.js';
-import { HALF, MOVE, CHARS, WALL_T, RULES } from '../../src/core/config.js';
+import { HALF, MOVE, CHARS, WALL_T, WALL_H, RULES } from '../../src/core/config.js';
 
 const world = (seed, shift = 0) => { const w = new World(generateMaze(seed)); w.setShift(shift); return w; };
 const solids = (w) => { const out = []; for (let e = 0; e < w.boxes.length; e++) if (w.edgeClosed(e)) out.push(w.boxes[e]); return [...out, ...w.maze.props, ...w.walls]; };
@@ -72,8 +72,8 @@ describe('cuerpo', () => {
   const open = () => world(4); // galería norte: recta y despejada de z = −13 a −32
   it('velocidades: correr, andar, apuntar y multiplicadores', () => {
     const w = open();
-    for (const [inp, v] of [[{ mz: 1 }, MOVE.speed], [{ mz: 1, mx: 1 }, MOVE.speed], [{ mz: 1, walk: true }, MOVE.walk], [{ mz: 1, ads: true }, MOVE.ads]]) {
-      const b = makeBody(0, -14); for (let i = 0; i < 25; i++) stepBody(w, b, inp, 1 / 60);
+    for (const [inp, v] of [[{ mz: 1 }, MOVE.speed], [{ mz: 1, mx: 1 }, MOVE.speed], [{ mz: 1, crouch: true }, MOVE.walk], [{ mz: 1, sprint: true }, MOVE.sprint], [{ mz: -1, sprint: true }, MOVE.speed], [{ mz: 1, ads: true }, MOVE.ads]]) {
+      const b = makeBody(0, inp.mz < 0 ? -28 : -14); for (let i = 0; i < 25; i++) stepBody(w, b, inp, 1 / 60);
       expect(Math.hypot(b.vx, b.vz)).toBeGreaterThan(v * 0.93); expect(Math.hypot(b.vx, b.vz)).toBeLessThan(v * 1.001);
     }
     expect(speedMul({ weapon: 'pulse', sigils: 3, fx: {} })).toBeCloseTo(1 - 3 * RULES.carrierSlow);
@@ -99,6 +99,46 @@ describe('cuerpo', () => {
         }
       }
     }
+  });
+  it('agacharse corriendo desliza: acelera, se frena sola y no se puede encadenar sin fin', () => {
+    const w = open(), b = makeBody(0, -13); for (let i = 0; i < 25; i++) stepBody(w, b, { mz: 1, sprint: true }, 1 / 60);
+    const z = b.z, v0 = Math.hypot(b.vx, b.vz); let top = 0, t = 0;
+    do { stepBody(w, b, { mz: 1, sprint: true, crouch: true }, 1 / 60); top = Math.max(top, Math.hypot(b.vx, b.vz)); t += 1 / 60; expect(b.low).toBe(true); } while (b.slide && t < 5);
+    expect(top).toBeGreaterThan(v0 + 2); expect(top).toBeLessThanOrEqual(MOVE.slideMax);
+    expect(t).toBeGreaterThan(0.9); expect(t).toBeLessThan(2); expect(z - b.z).toBeGreaterThan(7);
+    const c = makeBody(0, -13); let far = 0; // machacar la C no da velocidad infinita
+    for (let i = 0; i < 100; i++) { stepBody(w, c, { mz: 1, sprint: true, crouch: i % 8 < 4 }, 1 / 60); far = Math.max(far, Math.hypot(c.vx, c.vz)); }
+    expect(far).toBeLessThanOrEqual(MOVE.slideMax);
+    const d = makeBody(0, -14); for (let i = 0; i < 30; i++) stepBody(w, d, { mz: 1, crouch: true }, 1 / 60); expect(d.slide).toBe(false); // desde parado solo se agacha
+    const e = makeBody(0, -13); for (let i = 0; i < 25; i++) stepBody(w, e, { mz: 1, sprint: true }, 1 / 60); stepBody(w, e, { mz: 1, crouch: true }, 1 / 60, 0); expect(e.slide).toBe(false); // el Cepo lo impide
+  });
+  it('saltar desde el deslizamiento conserva la inercia', () => {
+    const w = open(), b = makeBody(0, -13); for (let i = 0; i < 25; i++) stepBody(w, b, { mz: 1, sprint: true }, 1 / 60);
+    stepBody(w, b, { mz: 1, crouch: true }, 1 / 60); stepBody(w, b, { mz: 1, tap: true }, 1 / 60);
+    expect(b.onGround).toBe(false); expect(b.slide).toBe(false);
+    for (let i = 0; i < 20; i++) stepBody(w, b, { mz: 1, sprint: true }, 1 / 60);
+    expect(Math.hypot(b.vx, b.vz)).toBeGreaterThan(MOVE.sprint + 1);
+  });
+  it('salto de pared: rebota de muro en muro, pero nunca por encima', () => {
+    const r = makeRng(77); let n = 0, chain = 0, top = 0;
+    for (let s = 1; s <= 5; s++) {
+      const w = world(s * 13);
+      for (let i = 0; i < 60; i++) {
+        const p = spot(w, r), b = makeBody(p.x, p.z, r.range(-3.14, 3.14)); let c = 0;
+        for (let k = 0; k < 150; k++) {
+          const a = { x: b.x, z: b.z }; stepBody(w, b, { mz: 1, mx: Math.sin(k / 9), sprint: true, tap: k % 5 === 0 }, 1 / 60); // machaca Espacio
+          if (b.justWall) { n++; c++; chain = Math.max(chain, c); } if (b.onGround) c = 0;
+          top = Math.max(top, b.y); expect(inside(w, { ...b, y: b.y > 0 ? Math.max(1, b.y) : 0 })).toBeLessThan(0.06); expect(w.pathDist(a, b)).toBeLessThanOrEqual(15);
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(100); expect(chain).toBeGreaterThanOrEqual(2); expect(chain).toBeLessThanOrEqual(MOVE.wallMax);
+    expect(top + MOVE.eye).toBeLessThan(WALL_H);
+  });
+  it('en la misma pared no se rebota dos veces seguidas', () => {
+    const w = open(), b = makeBody(2.2, -20); let n = 0; // muro este de la galería
+    for (let i = 0; i < 60; i++) { stepBody(w, b, { mx: 1, tap: i % 4 === 0 }, 1 / 60); if (b.justWall) n++; if (i > 5 && b.onGround) break; }
+    expect(n).toBe(1);
   });
   it('la embestida recorre su distancia', () => {
     const b = makeBody(0, -14); startDash(b, {}); while (b.dash) stepBody(open(), b, {}, 1 / 60);

@@ -9,35 +9,37 @@ export const OPEN = 0, WALL = 1, SHIFT_A = 2, SHIFT_B = 3; // A: cerrado en turn
 const C = (N - 1) / 2;
 export const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // N E S O
 
-export const idx = (x, y) => y * N + x;
-export const cellOf = (i) => [i % N, Math.floor(i / N)];
-export const inGrid = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
-export const cellToWorld = (x, y) => ({ x: (x - C) * CELL, z: (y - C) * CELL });
-export const worldToCell = (x, z) => [
-  Math.max(0, Math.min(N - 1, Math.round(x / CELL) + C)),
-  Math.max(0, Math.min(N - 1, Math.round(z / CELL) + C)),
-];
+/** Cuentas de una rejilla de N×N celdas. Cada laberinto lleva la suya en `maze.g`: los modos no miden lo mismo. */
+export function makeGrid(N) {
+  const C = (N - 1) / 2, S = (N + 1) * (N + 1);
+  // Aristas: dir 0 = borde norte de (x,y), dir 1 = borde oeste de (x,y). x,y en 0..N
+  const edgeId = (dir, x, y) => dir * S + y * (N + 1) + x;
+  const edgeInfo = (e) => { const dir = e >= S ? 1 : 0, r = e - dir * S; return { dir, x: r % (N + 1), y: Math.floor(r / (N + 1)) }; };
+  return {
+    N, C, HALF: (N * CELL) / 2, EDGE_COUNT: 2 * S, edgeId, edgeInfo,
+    idx: (x, y) => y * N + x,
+    cellOf: (i) => [i % N, Math.floor(i / N)],
+    inGrid: (x, y) => x >= 0 && y >= 0 && x < N && y < N,
+    cellToWorld: (x, y) => ({ x: (x - C) * CELL, z: (y - C) * CELL }),
+    worldToCell: (x, z) => [
+      Math.max(0, Math.min(N - 1, Math.round(x / CELL) + C)),
+      Math.max(0, Math.min(N - 1, Math.round(z / CELL) + C)),
+    ],
+    edgeBetween: (ax, ay, bx, by) => (ax === bx ? edgeId(0, ax, Math.max(ay, by)) : edgeId(1, Math.max(ax, bx), ay)),
+    /** Centro de la arista en el mundo. axis 'x': el muro se extiende en x; 'z': en z. */
+    edgeWorld(e) {
+      const { dir, x, y } = edgeInfo(e);
+      return dir === 0
+        ? { x: (x - C) * CELL, z: (y - C - 0.5) * CELL, axis: 'x' }
+        : { x: (x - C - 0.5) * CELL, z: (y - C) * CELL, axis: 'z' };
+    },
+  };
+}
+export const GRID = makeGrid(N); // la del modo clásico
+export const { EDGE_COUNT, idx, cellOf, inGrid, cellToWorld, worldToCell, edgeId, edgeInfo, edgeBetween, edgeWorld } = GRID;
 const rot = ([x, y]) => [N - 1 - y, x];
 const rotN = (c, n) => { for (let i = 0; i < n; i++) c = rot(c); return c; };
 
-// Aristas: dir 0 = borde norte de (x,y), dir 1 = borde oeste de (x,y). x,y en 0..N
-export const EDGE_COUNT = 2 * (N + 1) * (N + 1);
-export const edgeId = (dir, x, y) => dir * (N + 1) * (N + 1) + y * (N + 1) + x;
-export const edgeInfo = (e) => {
-  const s = (N + 1) * (N + 1), dir = e >= s ? 1 : 0, r = e - dir * s;
-  return { dir, x: r % (N + 1), y: Math.floor(r / (N + 1)) };
-};
-export function edgeBetween(ax, ay, bx, by) {
-  if (ax === bx) return edgeId(0, ax, Math.max(ay, by));
-  return edgeId(1, Math.max(ax, bx), ay);
-}
-/** Centro de la arista en el mundo. axis 'x': el muro se extiende en x; 'z': en z. */
-export function edgeWorld(e) {
-  const { dir, x, y } = edgeInfo(e);
-  return dir === 0
-    ? { x: (x - C) * CELL, z: (y - C - 0.5) * CELL, axis: 'x' }
-    : { x: (x - C - 0.5) * CELL, z: (y - C) * CELL, axis: 'z' };
-}
 export const isClosed = (state, shift) =>
   state === WALL || (state === SHIFT_A && shift % 2 === 1) || (state === SHIFT_B && shift % 2 === 0);
 
@@ -65,6 +67,7 @@ function layoutRooms() {
 
 /** Distancias (en celdas) desde `from` (índice o lista) por las aristas abiertas. */
 export function distField(maze, from, shift, extraClosed) {
+  const { N, idx, inGrid, edgeBetween } = maze.g;
   const d = new Int16Array(N * N).fill(-1), q = Array.isArray(from) ? [...from] : [from];
   for (const c of q) d[c] = 0;
   for (let h = 0; h < q.length; h++) {
@@ -155,7 +158,7 @@ function tryGenerate(seed) {
     doors[def.kind] = chosen;
   }
 
-  const maze = { seed, n: N, room, rooms, edges };
+  const maze = { seed, n: N, g: GRID, room, rooms, edges };
   const degree = (x, y) => DIRS.reduce((n, [dx, dy]) => {
     const nx = x + dx, ny = y + dy;
     return n + (inGrid(nx, ny) && edges[edgeBetween(x, y, nx, ny)] === OPEN ? 1 : 0);
@@ -266,6 +269,7 @@ function buildProps() {
 
 /** Dibujo en texto, para depurar. */
 export function mazeToText(m, shift = 0) {
+  const { N, idx, edgeId } = m.g;
   let s = '';
   for (let y = 0; y <= N; y++) {
     let a = '', b = '';
@@ -273,7 +277,7 @@ export function mazeToText(m, shift = 0) {
       const h = m.edges[edgeId(0, x, y)], v = m.edges[edgeId(1, x, y)];
       const ch = (st, w) => (st === WALL ? w : st >= SHIFT_A ? (isClosed(st, shift) ? '#' : '·') : ' ');
       a += '+' + (x < N ? ch(h, '-').repeat(3) : '');
-      if (y < N) b += ch(v, '|') + (x < N ? ' ' + ({ h: 'H', v: 'V', s: 'S', g: 'G' }[m.room[idx(x, y)]?.[0]] || ' ') + ' ' : '');
+      if (y < N) b += ch(v, '|') + (x < N ? ' ' + ({ h: 'H', v: 'V', s: 'S', g: 'G', l: 'L' }[m.room[idx(x, y)]?.[0]] || ' ') + ' ' : '');
     }
     s += a + '\n' + b + '\n';
   }

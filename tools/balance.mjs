@@ -1,4 +1,4 @@
-// Simulador sin gráficos: bots contra bots. `node tools/balance.mjs --rounds 2000 --skill 1 --mode ffa`
+// Simulador sin gráficos: bots contra bots. `node tools/balance.mjs --rounds 2000 --skill 1 --mode ffa --game maze`
 // Rota combinaciones de personajes y esquinas por igual. Los intervalos (95 %) agrupan por partida,
 // porque las rondas de una misma partida no son independientes (comparten economía).
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -26,12 +26,12 @@ function override(list) {
 }
 
 /** Juega una partida completa y devuelve una fila por jugador y ronda. */
-export function playMatch(i, { skill = 1, mode = 'ffa', wins = 3, seed = 1 } = {}) {
+export function playMatch(i, { skill = 1, mode = 'ffa', game = 'classic', wins = 3, seed = 1 } = {}) {
   // Bloques de 4 partidas: los mismos cuatro personajes girando por las cuatro esquinas
   const blk = Math.floor(i / 4), combo = combos[(blk * 7) % combos.length], base = perms[(blk * 5 + Math.floor(blk / 15)) % perms.length];
   const perm = base.map((_, c) => base[(c + i) % 4]);
   const players = perm.map((k, c) => ({ id: 'p' + c, name: 'b' + c, char: CHAR_IDS[combo[k]], bot: true, skill }));
-  const m = new Match({ seed: seed * 100003 + i, mode, players, wins, rules: { firstBuyTime: 1.5, buyTime: 1.5, roundEndTime: 0.1 } });
+  const m = new Match({ seed: seed * 100003 + i, mode, game, players, wins, rules: { firstBuyTime: 1.5, buyTime: 1.5, roundEndTime: 0.1 } });
   const bots = players.map((p, c) => new BotBrain(m, p.id, skill, makeRng(seed * 7717 + i * 13 + c)));
   const rounds = [];
   let cur, spent, lastT = 0, ticks = 0, cpu = 0;
@@ -49,8 +49,9 @@ export function playMatch(i, { skill = 1, mode = 'ffa', wins = 3, seed = 1 } = {
     for (const e of m.drainEvents()) {
       if (e.t === 'round') { if (e.round > 1) fresh(); }
       else if (e.t === 'buy') { const w = WEAPONS[e.item], r = row(e.id); if (w) r.weapon = e.item; }
-      else if (e.t === 'kill') { row(e.id).d++; if (e.by && e.by !== e.id) { row(e.by).k++; cur.wk[e.w] = (cur.wk[e.w] || 0) + 1; } }
+      else if (e.t === 'kill') { row(e.id).d++; if (e.by && e.by !== e.id) row(e.by).k++; if (e.by !== e.id && e.w) { cur.wk[e.w] = (cur.wk[e.w] || 0) + 1; } }
       else if (e.t === 'sigil') row(e.id).sig++;
+      else if (e.t === 'mobDie') { cur.mobs = (cur.mobs || 0) + 1; if (e.k === 'boss') cur.boss = (cur.boss || 0) + 1; }
       else if (e.t === 'ult') row(e.id).x++;
       else if (e.t === 'ability') row(e.id).q++;
       else if (e.t === 'marked') { if (!cur.firstMarked) { cur.firstMarked = e.id; row(e.id).first = 1; } }
@@ -95,7 +96,7 @@ const q = (a, f) => a[Math.min(a.length - 1, Math.floor(a.length * f))];
 
 export function report(matches, opts) {
   const rounds = matches.flatMap((m) => m.rounds), fair = opts.mode === 'teams' ? 0.5 : 0.25;
-  console.log(`\n${rounds.length} rondas · ${matches.length} partidas · nivel ${opts.skill} · ${opts.mode} · bots ${(matches.reduce((n, m) => n + m.cpu, 0) / matches.reduce((n, m) => n + m.ticks, 0)).toFixed(3)} ms/tick (4 bots)`);
+  console.log(`\n${rounds.length} rondas · ${matches.length} partidas · nivel ${opts.skill} · ${opts.game} ${opts.mode} · bots ${(matches.reduce((n, m) => n + m.cpu, 0) / matches.reduce((n, m) => n + m.ticks, 0)).toFixed(3)} ms/tick (4 bots)`);
   const group = (key, filter = () => true) => {
     const g = {};
     for (const m of matches) for (const r of m.rounds) for (const p of r.rows) {
@@ -126,6 +127,7 @@ export function report(matches, opts) {
   console.log(`Final: escape ${c((r) => r.reason === 'escape')} · tiempo ${c((r) => r.reason === 'time')} · empate ${c((r) => r.reason === 'empate')}`);
   console.log(`Muertes por ronda: ${(rounds.reduce((a, r) => a + r.rows.reduce((x, p) => x + p.d, 0), 0) / n).toFixed(1)}`);
   console.log(`Remontada: el primer marcado NO gana ${c((r) => r.firstMarked && !r.firstWon)} · gana la partida quien perdió la 1.ª ronda ${pct(matches.filter((m) => m.fromBehind).length / matches.length).trim()}`);
+  if (opts.game === 'maze') console.log(`Por ronda: ${(rounds.reduce((a, r) => a + (r.mobs || 0), 0) / n).toFixed(1)} criaturas abatidas, ${(rounds.reduce((a, r) => a + (r.boss || 0), 0) / n).toFixed(2)} jefes · rondas de más de 300 s ${c((r) => r.dur > 300)}`);
   const co = group((p) => p.corner);
   console.log('Esquinas: ' + [0, 1, 2, 3].map((i) => { const r = ratio(co[i].by); return `${(100 * r.p).toFixed(1)} ± ${(100 * r.ci).toFixed(1)}`; }).join(' · '));
   const bad = matches.filter((m) => !m.done).length; if (bad) console.log(`¡${bad} partidas sin terminar!`);
@@ -133,7 +135,7 @@ export function report(matches, opts) {
 
 if (isMainThread && process.argv[1]?.endsWith('balance.mjs')) {
   const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
-  const opts = { skill: +arg('skill', 1), mode: arg('mode', 'ffa'), wins: +arg('wins', 3), seed: +arg('seed', 1), set: arg('set', ''), deadline: Date.now() + arg('seconds', 75) * 1000 };
+  const opts = { skill: +arg('skill', 1), mode: arg('mode', 'ffa'), game: arg('game', 'classic'), wins: +arg('wins', 3), seed: +arg('seed', 1), set: arg('set', ''), deadline: Date.now() + arg('seconds', 75) * 1000 };
   override(opts.set);
   const max = +arg('rounds', 2000), n = +arg('workers', Math.max(1, os.cpus().length - 2));
   const shared = new SharedArrayBuffer(8), out = [], t0 = Date.now();

@@ -26,6 +26,8 @@ describe('arma', () => {
   it('cuerpo, cabeza y fallo', () => {
     const at = (y) => { const p = { x: 0, y: 0, z: -24 }; return rayBody(eye, dirFrom(0, Math.atan2(y - eye.y, 10)), p); };
     expect(at(1).head).toBe(false); expect(at(1.6).head).toBe(true); expect(at(2.2)).toBe(null);
+    const low = (y) => rayBody(eye, dirFrom(0, Math.atan2(y - eye.y, 10)), { x: 0, y: 0, z: -24, low: true }); // agachado ofrece menos blanco
+    expect(low(0.6).head).toBe(false); expect(low(1.08).head).toBe(true); expect(low(1.35)).toBe(null);
     expect(rayBody(eye, dirFrom(Math.PI), { x: 0, y: 0, z: -24 })).toBe(null);
   });
   it('el primero en la línea recibe el tiro y los muros paran', () => {

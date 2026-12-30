@@ -6,6 +6,7 @@ import { World } from '../core/world.js';
 import { generateMaze } from '../core/maze.js';
 import { Environment } from './environment.js';
 import { Actors } from './actors.js';
+import { Monsters } from './mobs.js';
 import { ViewModel } from './viewmodel.js';
 import { Fx } from './fx.js';
 
@@ -81,7 +82,7 @@ export class Renderer {
       uniforms: { tS: { value: null }, tB: { value: null }, uRes: { value: new THREE.Vector2() }, uT: { value: 0 }, uExp: { value: 1.45 }, uBloom: { value: 0 }, uGrain: { value: 1 }, uHurt: { value: 0 }, uLow: { value: 0 }, uGhost: { value: 0 }, uBlind: { value: 0 }, uFade: { value: 1 }, uCol: { value: 0 }, uVig: { value: .42 } } });
     this.quad = new FullScreenQuad(this.final);
     this.env = new Environment(this.scene, r, this.settings);
-    this.actors = new Actors(this.scene); this.viewmodel = new ViewModel(this.vmCamera); this.meId = null;
+    this.actors = new Actors(this.scene); this.mobs = new Monsters(this.scene); this.viewmodel = new ViewModel(this.vmCamera); this.meId = null;
     this.fx = new Fx(this.scene, this.camera, { muzzle: (id, isLocal) => (isLocal ? this.viewmodel.muzzle() : this.actors.muzzle(id)) });
     this.menu = false; this.menuWorld = null; this._warm = true; this.world = null; this.last = 0; this.fps = 60; this.hurt = 0;
     this._quality(); this.resize();
@@ -105,12 +106,12 @@ export class Renderer {
   /** Nueva ronda. */
   setWorld(world) {
     if (this.menu) this.showMenu(false);
-    this.world = world; this.env.setWorld(world); this.actors.clear(); this.fx.clear(); this.hurt = 0;
+    this.world = world; this.env.setWorld(world); this.mobs.setWorld(world); this.actors.clear(); this.fx.clear(); this.hurt = 0;
   }
   /** Paseo cinematográfico por un laberinto real, tras los menús. */
   showMenu(on) {
     if (on === this.menu) return; this.menu = on; this.final.uniforms.uFade.value = 1; if (!on) return;
-    this.actors.clear(); this.fx.clear(); this.world = null; this.menuWorld ||= new World(generateMaze(20260)); this.menuWorld.setShift(0); this.env.setWorld(this.menuWorld); this.menuT = 0; const m = this.menuWorld.maze;
+    this.actors.clear(); this.mobs.clear(); this.fx.clear(); this.world = null; this.menuWorld ||= new World(generateMaze(20260)); this.menuWorld.setShift(0); this.env.setWorld(this.menuWorld); this.menuT = 0; const m = this.menuWorld.maze;
     this.menuV = { S: { phase: 'live', shift: 0, shiftIn: 30, gate: -1, collapse: 0, players: [], ents: [], sigils: m.sigilHomes.map((s, i) => ({ id: i, x: s.x, z: s.z, home: true, by: null })), pickups: m.pickups.map((p, i) => ({ id: i, x: p.x, z: p.z, up: true })) }, me: null, world: this.menuWorld, cam: { x: 0, y: 8, z: 30, yaw: 0, pitch: 0, fov: 80 }, dt: 0, time: 0 };
   }
   _menuCam(dt) {
@@ -128,7 +129,7 @@ export class Renderer {
   event(e, V) {
     if (e.t === 'hit' && V?.me && e.id === V.me.id) this.hurt = Math.min(1, this.hurt + .22 + (e.dmg || 0) * .010);
     this.env.event(e, V); if (this.menu) return;
-    this.actors.event(e, V); this.viewmodel.event(e, V); this.fx.event(e, V);
+    this.actors.event(e, V); this.mobs.event(e); this.viewmodel.event(e, V); this.fx.event(e, V);
   }
 
   frame(V) {
@@ -138,7 +139,7 @@ export class Renderer {
     C.position.set(cam.x, cam.y, cam.z); C.rotation.set(cam.pitch, cam.yaw, cam.roll || 0); const fov = vFov(cam.fov || this.settings.fov); if (Math.abs(fov - C.fov) > .001) { C.fov = fov; C.updateProjectionMatrix(); } C.updateMatrixWorld();
     const vc = this.vmCamera; vc.position.copy(C.position); vc.quaternion.copy(C.quaternion); if (vc.fov !== C.fov) { vc.fov = C.fov; vc.updateProjectionMatrix(); } vc.updateMatrixWorld();
     this.env.update(V);
-    const play = !this.menu; if (play) { this.actors.update(V); this.viewmodel.update(V); this.fx.update(V); C.updateMatrixWorld(true); vc.updateMatrixWorld(true); }
+    const play = !this.menu; if (play) { this.actors.update(V); this.mobs.update(V); this.viewmodel.update(V); this.fx.update(V); C.updateMatrixWorld(true); vc.updateMatrixWorld(true); }
 
     if (this._warm) { this._warm = false; r.setRenderTarget(this.rt); this.env.showAll(true); r.compile(this.scene, C); this.env.showAll(false); r.compile(this.vmScene, vc); }
     this.env.renderShadow(C);

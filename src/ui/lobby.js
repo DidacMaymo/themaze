@@ -1,5 +1,5 @@
 // Vestíbulo: plazas, elección de personaje y reglas. El DOM se crea una vez y se parchea.
-import { CHARS, CHAR_IDS, TEAM_COLORS, CORNER_NAMES, MAX_PLAYERS } from '../core/config.js';
+import { GAMES, CHARS, CHAR_IDS, TEAM_COLORS, CORNER_NAMES, MAX_PLAYERS } from '../core/config.js';
 import { DUO_COLORS, DUO_NAMES } from '../core/view.js';
 import { h, setText, setHtml, setClass, setVar, setAttr, show } from './dom.js';
 import { icon, logo } from './icons.js';
@@ -49,8 +49,10 @@ export function createLobby(ctx) {
 
   // --- reglas ---
   const rule = (label, seg) => { const val = h('span', { class: 'rule-val' }); return { seg, val, el: h('div', { class: 'rule' }, h('span', { class: 'lbl' }, label), seg.el, val) }; };
-  const mode = rule('Modo', ctx.segmented([['ffa', 'Todos contra todos'], ['teams', 'Equipos']], () => L?.mode, (v) => api.setMode(v)));
-  const wins = rule('Rondas para ganar', ctx.segmented([[2, '2'], [3, '3'], [5, '5']], () => L?.wins, (v) => api.setWins(v)));
+  const game = rule('Juego', ctx.segmented(Object.entries(GAMES).map(([k, g]) => [k, g.name]), () => L?.game, (v) => api.setGame(v)));
+  const gameDesc = h('p', { class: 'rule-desc' }); game.el.append(gameDesc);
+  const mode = rule('Bandos', ctx.segmented([['ffa', 'Todos contra todos'], ['teams', 'Equipos']], () => L?.mode, (v) => api.setMode(v)));
+  const wins = rule('Rondas para ganar', ctx.segmented([[1, '1'], [2, '2'], [3, '3'], [5, '5']], () => L?.wins, (v) => api.setWins(v)));
   const skill = rule('Dificultad de los bots', ctx.segmented(SKILLS.map((n, i) => [i, n]), () => botSkill, (v) => { botSkill = v; }));
 
   // --- personaje ---
@@ -96,7 +98,7 @@ export function createLobby(ctx) {
       h('button', { class: 'link', type: 'button', onclick: () => ctx.modal('how') }, 'Cómo se juega'),
       h('button', { class: 'link', type: 'button', onclick: () => ctx.modal('settings') }, 'Ajustes'),
       h('button', { class: 'link', type: 'button', onclick: () => api.leave() }, 'Salir')),
-    h('div', { class: 'lob-left' }, h('ul', { class: 'seats' }, seats.map((s) => s.el)), h('div', { class: 'rules' }, mode.el, wins.el, skill.el)),
+    h('div', { class: 'lob-left' }, h('ul', { class: 'seats' }, seats.map((s) => s.el)), h('div', { class: 'rules' }, game.el, mode.el, wins.el, skill.el)),
     stage, detail,
     h('footer', { class: 'lob-foot' }, h('div', { class: 'tiles', role: 'group', 'aria-label': 'Personajes' }, tiles.map((t) => t.el)), h('div', { class: 'go' }, why, h('div', { class: 'go-btns' }, ready, start))));
 
@@ -115,16 +117,17 @@ export function createLobby(ctx) {
       }
       setHtml(s.emblem, icon(p.char || (p.bot ? 'bot' : 'user')));
       setText(s.name, p.name);
-      const place = teams ? '' : CORNER_NAMES[i];
+      const place = teams || L.game === 'maze' ? '' : CORNER_NAMES[i];
       setText(s.sub, [p.char ? CHARS[p.char].name : p.bot ? '' : 'Eligiendo…', p.bot ? 'Bot ' + (SKILLS[p.skill] ?? SKILLS[1]).toLowerCase() : p.id === L.hostId ? 'Anfitrión' : place].filter(Boolean).join(' · '));
       const ok = p.bot || p.ready;
       show(s.state, true); setHtml(s.state, ok ? icon('check') : ''); setAttr(s.state, 'title', ok ? 'Listo' : 'Aún no está listo'); setClass(s.state, 'ok', ok);
       setText(s.team, COLOR_NAMES[p.team]); setAttr(s.team, 'title', 'Cambiar a ' + DUO_NAMES[p.team ? 0 : 1]);
       setAttr(s.kick, 'aria-label', 'Quitar a ' + p.name); setAttr(s.kick, 'title', 'Quitar a ' + p.name);
     });
-    mode.seg.draw(); wins.seg.draw(); skill.seg.draw();
-    for (const r of [mode, wins]) { show(r.seg.el, host); show(r.val, !host); }
+    game.seg.draw(); mode.seg.draw(); wins.seg.draw(); skill.seg.draw();
+    for (const r of [game, mode, wins]) { show(r.seg.el, host); show(r.val, !host); }
     show(skill.el, host);
+    setText(game.val, GAMES[L.game].name); setText(gameDesc, GAMES[L.game].desc);
     setText(mode.val, teams ? 'Equipos' : 'Todos contra todos'); setText(wins.val, String(L.wins));
     for (const t of tiles) {
       const o = L.players.find((p) => p.char === t.id), other = o && o.id !== myId;
