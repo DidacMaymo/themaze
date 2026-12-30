@@ -1,13 +1,16 @@
-// Super Maze: duendes, minotauros, pinchos y sierras. Un dibujo por criatura; las trampas van instanciadas.
+// Super Maze: monstruos (modelos nuevos en beasts.js), pinchos y sierras. Un dibujo por criatura; las trampas van instanciadas.
 import * as THREE from 'three';
 import { Sculpt, mat, ball, bar, horn, ring, rbox, cloth, prof, lathe, bodyMaterial, lookUniforms } from './sculpt.js';
 import { MOBS } from '../core/config.js';
 import { hazardAt } from '../core/supermaze.js';
+import { houndModel, amphoraModel, shadeModel, gorgonModel, cyclopsModel } from './beasts.js';
 
 const { sin, cos, PI, min, max, abs, hypot } = Math;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), sm = (v) => { const t = max(0, min(1, v)); return t * t * (3 - 2 * t); };
 const ST = { idle: 0, run: 1, windup: 2, hit: 3, aim: 4, charge: 5, stun: 6 };
-const PARENT = { chest: 'hips', head: 'chest', armR: 'chest', armL: 'chest', foreR: 'armR', foreL: 'armL', thighR: 'hips', thighL: 'hips', shinR: 'thighR', shinL: 'thighL' };
+/** Aspecto en juego: brillo, aura al preparar el ataque, tamaño del paso y esfera de recorte. */
+const LOOK = { goblin: ['#c9e04a', '#ff3a18', 1.5, 0.7, 1.1], hound: ['#ff8a3c', '#ff5a10', 1.9, 0.7, 1.2], amphora: ['#ffb12e', '#ff7a10', 1.1, 0.8, 1], shade: ['#8fe3ff', '#7fd4ff', 9, 1.1, 1.5], gorgon: ['#c8ff7a', '#e6ff3a', 9, 1, 1.7], cyclops: ['#ff8a7a', '#ff2a18', 2.6, 1.4, 2.4], boss: ['#ff5a2c', '#ff3a18', 3.1, 1.6, 2.6] };
+const PARENT = { headR: 'chest', headL: 'chest', chest: 'hips', head: 'chest', armR: 'chest', armL: 'chest', foreR: 'armR', foreL: 'armL', thighR: 'hips', thighL: 'hips', shinR: 'thighR', shinL: 'thighL' };
 const both = (J) => { for (const k of Object.keys(J)) if (k.endsWith('R')) J[k.slice(0, -1) + 'L'] = [-J[k][0], J[k][1], J[k][2]]; return J; };
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler(), _c = new THREE.Color();
 
@@ -51,7 +54,7 @@ function bossModel() {
   return { J, geo: S.build(0.05) };
 }
 let G = null;
-const models = () => (G ||= { goblin: goblinModel(), boss: bossModel(), ...traps() });
+const models = () => (G ||= { goblin: goblinModel(), boss: bossModel(), hound: houndModel(), amphora: amphoraModel(), shade: shadeModel(), gorgon: gorgonModel(), cyclops: cyclopsModel(), ...traps() });
 
 function traps() {
   const stone = mat('#2e2a25', 0, 0.9), hole = mat('#0b0a09', 0, 1), steel = mat('#b9b3a8', 0.9, 0.35), blood = mat('#5c1712', 0.5, 0.45), glow = mat('#ffffff', 0, 0.4, 1.6), iron = mat('#4b4643', 0.9, 0.5), out = {};
@@ -65,24 +68,29 @@ function traps() {
   return out;
 }
 
+const RAY = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5);
 class Beast {
   constructor(type) {
-    const M = models()[type]; this.type = type; this.root = new THREE.Group(); this.b = {}; this.big = type === 'boss';
+    const M = models()[type]; this.type = type; this.root = new THREE.Group(); this.b = {}; this.big = type === 'boss' || type === 'cyclops'; const [acc, aura, step, cy, cr] = LOOK[type]; this.stepL = step;
     const bones = Object.keys(M.J).map((k) => (this.b[k] = new THREE.Bone())); for (const k in M.J) { const p = PARENT[k], a = M.J[k], o = p ? M.J[p] : [0, 0, 0]; this.b[k].position.set(a[0] - o[0], a[1] - o[1], a[2] - o[2]); if (p) this.b[p].add(this.b[k]); }
-    this.u = lookUniforms(); this.u.uFill.value = 2; this.u.uAcc.value.set(this.big ? '#ff5a2c' : '#c9e04a'); this.u.uAuraC.value.set('#ff3a18');
+    this.u = lookUniforms(); this.u.uFill.value = 2; this.u.uAcc.value.set(acc); this.u.uAuraC.value.set(aura);
     this.mesh = new THREE.SkinnedMesh(M.geo, bodyMaterial(this.u)); this.mesh.add(this.b.hips); this.mesh.bind(new THREE.Skeleton(bones, Object.values(M.J).map((a) => new THREE.Matrix4().makeTranslation(-a[0], -a[1], -a[2]))), new THREE.Matrix4());
-    this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, this.big ? 1.6 : 0.7, 0), this.big ? 2.6 : 1.1); this.root.add(this.mesh); this.hipY = M.J.hips[1];
+    this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, cy, 0), cr); this.root.add(this.mesh); this.hipY = M.J.hips[1];
     this.phase = Math.random(); this.t = Math.random() * 9; this.st = 0; this.age = 0; this.n = -1; this.dead = 0; this.sp = 0; this.born = 0; this.k = { lean: 0, run: 0, aim: 0, stun: 0 }; this.root.visible = false;
+    if (type === 'cyclops') { // línea de puntería: por ahí va a salir el rayo
+      this.ray = new THREE.Mesh(RAY, new THREE.MeshBasicMaterial({ color: '#ff3018', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); this.ray.frustumCulled = false; this.ray.visible = false; this.root.add(this.ray);
+    }
   }
-  spawn(m) { this.n = m.n; this.dead = 0; this.born = 0; this.x = m.x; this.z = m.z; this.sp = 0; this.yaw = m.yaw; this.root.visible = true; }
+  spawn(m) { this.n = m.n; this.dead = 0; this.born = 0; this.x = m.x; this.z = m.z; this.sp = 0; this.yaw = m.yaw; this.root.visible = true; this.b.hips.scale.set(1, 1, 1); this.rayL ??= 10; }
   die() { if (!this.dead) this.dead = 1e-3; }
   pose(dt) {
     const { b, k, u, big } = this, t = (this.t += dt), st = this.st, age = this.age; this.born += dt;
+    if (this.type === 'hound') return this.poseHound(dt);
     const run = min(1, this.sp / (big ? 5 : 5.5)); k.run = damp(k.run, run, 12, dt); k.aim = damp(k.aim, st === ST.aim ? 1 : 0, 9, dt); k.stun = damp(k.stun, st === ST.stun ? 1 : 0, 9, dt); k.lean = damp(k.lean, st === ST.charge ? 1 : 0, 12, dt);
-    this.phase = (this.phase + dt * this.sp / (big ? 3.1 : 1.5)) % 1; const ph = this.phase * PI * 2, R = k.run, br = sin(t * (big ? 1.5 : 2.6)), W = MOBS[this.type].windup;
-    const up = st === ST.windup ? sm(age / W) : st === ST.hit ? 1 - sm(age / 0.1) : 0, sw = st === ST.hit ? sm(age / 0.1) * (1 - sm((age - 0.16) / 0.2)) : 0, D = this.dead ? sm(this.dead / 0.6) : 0, set = (n, x, y = 0, z = 0) => b[n].rotation.set(x, y, z);
+    this.phase = (this.phase + dt * this.sp / this.stepL) % 1; const ph = this.phase * PI * 2, R = k.run, br = sin(t * (big ? 1.5 : 2.6)), W = MOBS[this.type].windup;
+    const up = st === ST.windup ? sm(age / W) : st === ST.hit ? 1 - sm(age / 0.1) : 0, sw = st === ST.hit ? sm(age / 0.1) * (1 - sm((age - 0.16) / 0.2)) : 0, D = this.dead ? sm(this.dead / 0.6) : 0, set = (n, x, y = 0, z = 0) => b[n]?.rotation.set(x, y, z), kind = this.type, float = kind === 'shade' ? 1 : 0;
     const low = big ? 0.08 * k.aim + 0.34 * k.stun + 0.1 * k.lean : 0.05 + up * 0.06;
-    b.hips.position.y = this.hipY - low * (big ? 1 : 1) + abs(sin(ph)) * (big ? 0.07 : 0.06) * R - D * (this.hipY - (big ? 0.45 : 0.16)); b.hips.position.x = sin(ph) * 0.03 * R;
+    b.hips.position.y = this.hipY - low * (big ? 1 : 1) + abs(sin(ph)) * (big ? 0.07 : 0.06) * R + float * (0.12 + sin(t * 2.1) * 0.08) - D * (this.hipY - (big ? 0.45 : 0.16)); b.hips.position.x = sin(ph) * 0.03 * R;
     set('hips', -(big ? 0.12 : 0.22) * R - k.lean * 0.4 - k.aim * 0.2 - D * 1.2, sin(ph) * 0.12 * R, cos(ph) * 0.05 * R + sin(t * 3) * 0.08 * k.stun);
     set('chest', (big ? -0.12 : -0.3) + br * 0.03 - k.lean * 0.35 - k.aim * 0.3 + up * 0.28 - sw * 0.55 + k.stun * -0.25, -sin(ph) * 0.18 * R + (up - sw) * 0.5, 0);
     const calm = st === ST.idle && big ? 0.3 : 0; set('head', (big ? 0.12 : 0.45) + R * 0.14 + k.lean * 0.05 - k.aim * 0.25 - calm - up * 0.15 + sw * 0.4 - k.stun * 0.3, sin(t * (big ? 0.6 : 1.7)) * 0.25 * (1 - R) + sin(t * 7) * 0.35 * k.stun, sin(t * 5) * 0.2 * k.stun);
@@ -91,14 +99,32 @@ class Beast {
     set('armL', -sin(ph) * 0.7 * R + 0.15 + up * 0.5 - k.lean * 0.6 + k.aim * 0.4, 0, -0.14 - up * 0.3 - k.aim * 0.3); set('foreL', 0.5 + 0.35 * R + k.aim * 0.4);
     for (let i = 0; i < 2; i++) { const s = i ? 'L' : 'R', c = ph + i * PI, paw = big && i === 0 ? k.aim * max(0, sin(t * 9)) : 0; // al apuntar, escarba el suelo
       set('thigh' + s, sin(c) * 0.85 * R + (big ? 0.18 : 0.3) + low * 1.3 + k.lean * 0.4 + paw * 0.6 + D * 0.9, 0, (i ? -1 : 1) * (0.06 + 0.1 * k.stun)); set('shin' + s, -(0.3 + max(0, cos(c)) * 1.1 * R + low * 2.4 + paw * 0.9 + D * 1.1)); }
-    u.uTime.value = t; u.uFlash.value = damp(u.uFlash.value, 0, 14, dt); u.uRim.value = 0.75; u.uGlow.value = 1 + k.aim * (1.2 + sin(t * 22)) + k.lean; u.uAura.value = damp(u.uAura.value, st === ST.aim || st === ST.charge ? 0.85 : st === ST.windup ? 0.45 : 0, 12, dt);
-    u.uDis.value = this.dead ? sm((this.dead - 0.35) / 0.8) : this.born < 0.5 ? 1 - this.born / 0.5 : 0;
+    if (kind === 'shade') { set('armR', 1.1 + up * 1.2 - sw * 1.4 + br * 0.1, 0, 0.25); set('armL', 1.1 + up * 1.2 - sw * 1.4 - br * 0.1, 0, -0.25); set('foreR', 0.5); set('foreL', 0.5); set('head', 0.1 + sw * 0.4, sin(t * 0.9) * 0.2, sin(t * 1.3) * 0.12); }
+    if (kind === 'gorgon') { b.hips.rotation.set(-0.05 * R - k.aim * 0.15 - D * 1.2, sin(t * 2.4) * 0.14, sin(t * 3.1) * 0.06); set('chest', br * 0.04 + k.aim * 0.35, sin(t * 2.4 + 1) * -0.16, 0); set('head', k.aim * -0.3 + sw * 0.5, 0, sin(t * 2) * 0.08); if (k.aim > 0.02) { set('armR', 0.2, 0, 0.3 + k.aim * 1.1); set('armL', 0.2, 0, -0.3 - k.aim * 1.1); } }
+    if (kind === 'amphora') { b.hips.rotation.z = sin(ph) * 0.16 * R + sin(t * 46) * 0.1 * up; b.hips.rotation.x = -0.1 * R; const f = 1 + up * 0.22; b.hips.scale.set(f, f, f); }
+    if (this.ray) { this.ray.visible = k.aim > 0.05 && !this.dead; if (this.ray.visible) { const w = 0.02 + 0.05 * sm(age / 1.2) * (0.7 + 0.3 * sin(t * 50)); this.ray.position.set(0, MOBS.cyclops.beam.height + 0.25, -0.75); this.ray.rotation.x = -0.25 / max(4, this.rayL); this.ray.scale.set(w, w, this.rayL); this.ray.material.opacity = k.aim * 0.8; } }
+    this.look(dt, up, sin(t * 22));
+  }
+  /** Galope: patas en diagonal, lomo que se arquea y tres cabezas a su aire. */
+  poseHound(dt) {
+    const { b, k } = this, t = this.t, st = this.st, R = k.run = damp(k.run, min(1, this.sp / 7), 12, dt), ph = (this.phase = (this.phase + dt * this.sp / this.stepL) % 1) * PI * 2, D = this.dead ? sm(this.dead / 0.6) : 0;
+    k.aim = damp(k.aim, st === ST.aim ? 1 : 0, 12, dt); k.lean = damp(k.lean, st === ST.charge ? 1 : 0, 16, dt); k.stun = damp(k.stun, st === ST.stun ? 1 : 0, 9, dt); const J = k.lean, G = R * (1 - J), bite = st === ST.windup ? -sm(this.age / 0.3) : st === ST.hit ? 1 - sm(this.age / 0.25) : 0;
+    const set = (n, x, y = 0, z = 0) => b[n].rotation.set(x, y, z);
+    b.hips.position.y = this.hipY + sin(ph) * 0.07 * G - k.aim * 0.16 + J * 0.35 - D * 0.5; set('hips', -sin(ph) * 0.13 * G - k.aim * 0.12 + J * 0.1, 0, D * 1.4 + sin(t * 9) * 0.06 * k.stun); set('chest', sin(ph) * 0.2 * G + k.aim * 0.08);
+    for (const [n, o] of [['head', 0], ['headR', 1.7], ['headL', 3.4]]) set(n, sin(t * 2.3 + o) * 0.1 + bite * -0.5 + k.aim * 0.25 + sin(t * 30 + o) * 0.05 * k.aim, (n === 'headR' ? -0.3 : n === 'headL' ? 0.3 : 0) + sin(t * 1.7 + o) * 0.16, sin(t * 6 + o) * 0.25 * k.stun);
+    for (const [s, o] of [['R', 0], ['L', 0.7]]) { const f = ph + o, h = ph + PI + o; set('arm' + s, sin(f) * 0.95 * G + J * 1.25 + k.aim * 0.5); set('fore' + s, -max(0, cos(f)) * 1.1 * G - k.aim * 0.9 - J * 0.2); set('thigh' + s, sin(h) * 0.95 * G - J * 1.1 + k.aim * 0.35); set('shin' + s, max(0, cos(h)) * 0.9 * G - k.aim * 0.6 + J * 0.3); }
+    this.look(dt, st === ST.windup ? 1 : 0, sin(t * 22));
+  }
+  look(dt, up, blink) {
+    const { u, k, t, st } = this; const kind = this.type;
+    u.uTime.value = t; u.uFlash.value = damp(u.uFlash.value, 0, 14, dt); u.uRim.value = 0.75; u.uGlow.value = 1 + k.aim * (1.2 + blink) * (kind === 'gorgon' ? 2.5 : 1) + k.lean + (kind === 'amphora' ? up * (3 + blink * 2) : 0); u.uAura.value = damp(u.uAura.value, st === ST.aim || st === ST.charge ? 0.85 : st === ST.windup ? (kind === 'amphora' ? 1 : 0.45) : kind === 'shade' ? 0.5 + 0.2 * sin(t * 3) : 0, 12, dt);
+    u.uDis.value = this.dead ? sm((this.dead - 0.35) / 0.8) : this.born < 0.5 ? 1 - this.born / 0.5 : kind === 'shade' ? 0.2 + 0.1 * sin(t * 2.2) : 0;
   }
 }
 
 export class Monsters {
   constructor(scene) {
-    models(); this.group = new THREE.Group(); this.group.name = 'mobs'; scene.add(this.group); this.map = new Map(); this.pool = { goblin: [], boss: [] }; this.traps = null; this.u = lookUniforms(); this.u.uFill.value = 1.5; this.mat = bodyMaterial(this.u);
+    models(); this.group = new THREE.Group(); this.group.name = 'mobs'; scene.add(this.group); this.map = new Map(); this.pool = Object.fromEntries(Object.keys(LOOK).map((k) => [k, []])); this.traps = null; this.u = lookUniforms(); this.u.uFill.value = 1.5; this.mat = bodyMaterial(this.u);
   }
   setWorld(world) {
     this.clear(); const H = world.maze.hazards || []; if (!H.length) return;
@@ -109,7 +135,7 @@ export class Monsters {
   }
   clear() { for (const [id, a] of this.map) this.drop(id, a); if (this.traps) for (const m of this.traps.meshes) { m.removeFromParent(); m.dispose(); } this.traps = null; }
   drop(id, a) { a.root.visible = false; this.map.delete(id); this.pool[a.type].push(a); }
-  get(m) { let a = this.map.get(m.id); if (!a) { a = this.pool[m.k].pop() || new Beast(m.k); a.n = -1; this.group.add(a.root); this.map.set(m.id, a); } return a; }
+  get(m) { let a = this.map.get(m.id); if (a && a.type !== m.k && m.on) { this.drop(m.id, a); a = null; } if (!a) { a = this.pool[m.k].pop() || new Beast(m.k); a.n = -1; this.group.add(a.root); this.map.set(m.id, a); } return a; }
 
   event(e) {
     const a = this.map.get(e.id); if (!a) return;
@@ -124,7 +150,7 @@ export class Monsters {
       if (a.dead) { a.dead += dt; if (a.dead > 1.25) { this.drop(m.id, a); continue; } } else if (!m.on) { a.gone = (a.gone || 0) + dt; if (a.gone > 0.4) { a.gone = 0; this.drop(m.id, a); } continue; }
       else { a.gone = 0; const v = hypot(m.x - a.x, m.z - a.z) / max(dt, 1e-3); a.sp = damp(a.sp, min(18, v), 10, dt); a.x = m.x; a.z = m.z; let d = m.yaw - a.yaw; d -= Math.round(d / (2 * PI)) * 2 * PI; a.yaw += d * (1 - Math.exp(-14 * dt)); if (m.st !== a.st) { a.st = m.st; a.age = 0; } else a.age += dt; }
       a.root.visible = hypot(a.x - cam.x, a.z - cam.z) > (a.big ? 1.15 : 0.5); // nunca se ve por dentro
-      a.root.position.set(a.x, 0, a.z); a.root.rotation.y = a.yaw; if (hypot(a.x - cam.x, a.z - cam.z) < 70) a.pose(dt);
+      a.root.position.set(a.x, 0, a.z); a.root.rotation.y = a.yaw; if (hypot(a.x - cam.x, a.z - cam.z) < 70) { if (a.ray && m.st === ST.aim) a.rayL = V.world.raycast({ x: a.x, y: MOBS.cyclops.beam.height, z: a.z }, { x: -sin(a.yaw), y: 0, z: -cos(a.yaw) }, 40).t; a.pose(dt); }
     }
     const T = this.traps; if (!T) return; const t = S.clock ?? V.time;
     T.sp.forEach((h, i) => { const s = hazardAt(h, t); _m.makeTranslation(h.x, (s.k - 1) * 1.5, h.z); T.spike.setMatrixAt(i, _m); const p = s.warn ? 0.5 + 0.5 * sin(t * 38) : 0; T.rune.setColorAt(i, _c.set(s.on ? '#ff2a10' : s.warn ? '#ff8a1c' : '#4a2c0c').multiplyScalar(s.warn ? 1 + p * 2 : s.on ? 1.6 : 1)); });

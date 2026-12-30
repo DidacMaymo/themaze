@@ -23,10 +23,10 @@ export class Session {
   constructor(cb) { this.cb = cb; this.id = myCid(); }
 
   // ---------- abrir ----------
-  host(name, { offline = false } = {}) {
+  host(name, { offline = false, game = 'classic' } = {}) {
     this.isHost = true; this.offline = offline;
     this.peers = new Map(); // peerId -> cid
-    this.L = { code: offline ? null : newCode(), hostId: this.id, game: 'classic', mode: 'ffa', wins: 3, playing: false, players: [this.seat(this.id, clean(name))] };
+    this.L = { code: offline ? null : newCode(), hostId: this.id, game, mode: 'ffa', wins: game === 'maze' ? MAZE.wins : 3, playing: false, players: [this.seat(this.id, clean(name))] };
     if (!offline) {
       this.net = openRoom(this.L.code, {
         hi: (m, peer) => this.onHi(m, peer),

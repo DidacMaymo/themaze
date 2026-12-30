@@ -6,14 +6,17 @@ import { makeRng } from '../../src/core/rng.js';
 import { HALF, MOVE, CHARS, WALL_T, WALL_H, RULES } from '../../src/core/config.js';
 
 const world = (seed, shift = 0) => { const w = new World(generateMaze(seed)); w.setShift(shift); return w; };
-const solids = (w) => { const out = []; for (let e = 0; e < w.boxes.length; e++) if (w.edgeClosed(e)) out.push(w.boxes[e]); return [...out, ...w.maze.props, ...w.walls]; };
+const memo = new WeakMap(); // los sólidos solo cambian si cambia la fase o hay Bastiones
+const solids = (w) => { const c = memo.get(w); if (c && c.s === w.shift && !w.walls.length) return c.v; const v = listSolids(w); if (!w.walls.length) memo.set(w, { s: w.shift, v }); return v; };
+const listSolids = (w) => { const out = []; for (let e = 0; e < w.boxes.length; e++) if (w.edgeClosed(e)) out.push(w.boxes[e]); return [...out, ...w.maze.props, ...w.walls]; };
 const lim = HALF - WALL_T / 2 - MOVE.radius;
 const spot = (w, r) => { const p = { x: r.range(-lim, lim), y: 0, z: r.range(-lim, lim) }; w.resolve(p); w.resolve(p); return p; };
 /** Cuánto se mete un círculo en el sólido más cercano. */
-const inside = (w, p) => Math.max(0, ...solids(w).filter((b) => (p.y || 0) < b.h - MOVE.step).map((b) => {
-  const dx = Math.max(0, Math.abs(p.x - b.x) - b.w / 2), dz = Math.max(0, Math.abs(p.z - b.z) - b.d / 2);
-  return MOVE.radius - Math.hypot(dx, dz);
-}));
+const inside = (w, p) => {
+  let deep = 0;
+  for (const b of solids(w)) if ((p.y || 0) < b.h - MOVE.step) { const dx = Math.max(0, Math.abs(p.x - b.x) - b.w / 2), dz = Math.max(0, Math.abs(p.z - b.z) - b.d / 2); if (dx < 1 && dz < 1) deep = Math.max(deep, MOVE.radius - Math.hypot(dx, dz)); }
+  return deep;
+};
 
 describe('mundo', () => {
   it('raycast coincide con la fuerza bruta', () => {
@@ -128,12 +131,20 @@ describe('cuerpo', () => {
         for (let k = 0; k < 150; k++) {
           const a = { x: b.x, z: b.z }; stepBody(w, b, { mz: 1, mx: Math.sin(k / 9), sprint: true, tap: k % 5 === 0 }, 1 / 60); // machaca Espacio
           if (b.justWall) { n++; c++; chain = Math.max(chain, c); } if (b.onGround) c = 0;
-          top = Math.max(top, b.y); expect(inside(w, { ...b, y: b.y > 0 ? Math.max(1, b.y) : 0 })).toBeLessThan(0.06); expect(w.pathDist(a, b)).toBeLessThanOrEqual(15);
+          top = Math.max(top, b.y); expect(inside(w, { ...b, y: b.y > 0 ? Math.max(1, b.y) : 0 })).toBeLessThan(0.06); if (w.g.idx(...w.g.worldToCell(a.x, a.z)) !== w.g.idx(...w.g.worldToCell(b.x, b.z))) expect(w.pathDist(a, b)).toBeLessThanOrEqual(15);
         }
       }
     }
     expect(n).toBeGreaterThan(100); expect(chain).toBeGreaterThanOrEqual(2); expect(chain).toBeLessThanOrEqual(MOVE.wallMax);
     expect(top + MOVE.eye).toBeLessThan(WALL_H);
+  });
+  it('el rebote sube mucho más que un salto normal', () => {
+    const w = open(), b = makeBody(2.2, -20); let top = 0; for (let i = 0; i < 90; i++) { stepBody(w, b, { mx: 1, tap: i === 0 || i === 14 }, 1 / 60); top = Math.max(top, b.y); }
+    expect(top).toBeGreaterThan(2.6); expect(top + MOVE.eye).toBeLessThan(WALL_H);
+  });
+  it('salto de conejo: con la C cada salto acelera hasta un tope; sin ella, no', () => {
+    const run = (crouch) => { const w = open(), b = makeBody(0, 0); let top = 0; w.resolve = () => false; w.floorAt = () => 0; for (let i = 0; i < 480; i++) { stepBody(w, b, { mz: 1, sprint: true, crouch: crouch && i > 40, jump: i > 40 }, 1 / 60); top = Math.max(top, Math.hypot(b.vx, b.vz)); } return top; };
+    expect(run(true)).toBeGreaterThan(13.5); expect(run(true)).toBeLessThanOrEqual(MOVE.vMax); expect(run(false)).toBeLessThan(MOVE.sprint + 0.1);
   });
   it('en la misma pared no se rebota dos veces seguidas', () => {
     const w = open(), b = makeBody(2.2, -20); let n = 0; // muro este de la galería

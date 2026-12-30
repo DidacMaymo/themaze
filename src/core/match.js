@@ -495,7 +495,7 @@ export class Match {
         stats: { ...p.stats, dmg: Math.round(p.stats.dmg) },
       })),
       sigils: this.sigils.map((s) => ({ id: s.id, x: r2(s.x), z: r2(s.z), home: s.home, by: s.by })),
-      mobs: this.mobs ? this.mobs.snap() : [],
+      mobs: this.mobs ? this.mobs.snap() : [], wave: this.mobs ? this.mobs.info() : null,
       pickups: this.pickups.map((k) => ({ id: k.id, x: k.x, z: k.z, up: k.in <= 0 })),
       ents: this.ents.map(({ goal, dir, vx, vy, vz, arm, dead, ...e }) => ({ ...e, x: r2(e.x), y: r2(e.y || 0), z: r2(e.z), ttl: r2(e.ttl), ...(e.yaw !== undefined ? { yaw: r2(e.yaw) } : {}) })),
     };

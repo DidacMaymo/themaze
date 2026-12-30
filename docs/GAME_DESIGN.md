@@ -6,10 +6,11 @@ Dos juegos con los mismos personajes, armas y movimiento: **Sigilos** (el origin
 
 ## Movimiento
 Rápido y encadenable, al estilo Apex: la velocidad se gana y se conserva.
-- **Esprintar** (Mayús): 8,4 m/s. No se puede disparar a la vez; hay ajuste de esprint automático.
+- **Correr** es lo normal: 8,4 m/s sin pulsar nada (Mayús para andar). Disparar frena.
+- **Salto de conejo** (C + Espacio): cada salto encadenado suma velocidad, hasta 15 m/s. Exige pasillo y puntería: un choque lo corta.
 - **Deslizarse** (C a la carrera): impulso y perfil bajo. Se puede disparar. El impulso no se repite hasta pasados 1,8 s.
 - **Saltar desde el deslizamiento** conserva la inercia, y en el aire se puede girar.
-- **Rebotar en los muros** (Espacio en el aire junto a uno): hasta 3 seguidos. Nunca se pasa ni se ve por encima.
+- **Rebotar en los muros** (Espacio en el aire junto a uno): hasta 4 seguidos, casi hasta el borde del muro. Nunca se pasa ni se ve por encima.
 - **Agacharse** (C parado o despacio): silencioso y con menos blanco.
 
 ## El bucle (Sigilos)
@@ -30,8 +31,20 @@ Rápido y encadenable, al estilo Apex: la velocidad se gana y se conserva.
 Un laberinto de 29×29 (el clásico es de 17×17), sin simetría y a oscuras en el mapa. No hay sigilos: **solo una salida, y gana el primero que la toca.**
 - **El Claro.** Todos salen del centro y ahí se reaparece al morir (4 s). Es zona segura de criaturas y tiene tienda.
 - **Muros vivos.** Cada 45 s el laberinto cambia, siempre dejando camino.
-- **Duendes.** Pocos golpes los matan, pero llegan en grupo: de 6 al empezar hasta 14.
-- **Minotauros**, uno por guarida. Escarban antes de embestir: apártate y chocarán contra el muro, aturdidos y más vulnerables. Matar uno cura del todo, paga 800 y enseña **20 s de hilo hasta la salida**.
+- **Oleadas.** La primera a los 6 s y luego cada 30 (o antes, si se limpia). Cada una es mayor, endurece a todos y **estrena un villano**, en orden distinto cada ronda. Cada tres, un **Minotauro cazador** sale a por los jugadores.
+- **Villanos**, cada uno con su aviso y su forma de vencerlo:
+
+| | Ataque | Cómo se le vence |
+|---|---|---|
+| Duende | En manada | Solo es débil |
+| Cerbero | Se agacha y salta | Apartarse de lado |
+| Ánfora maldita | Corre y explota | Romperla junto a otros: también hiere a monstruos y rivales |
+| Espectro | Atraviesa los muros | Dispararle cuando asoma |
+| Gorgona | Petrifica a quien la mira | Apartar la vista cuando brilla |
+| Cíclope | Rayo recto que atraviesa el pasillo | Agacharse o deslizarse |
+| Minotauro | Embestida | Que choque contra un muro |
+
+- **Guaridas**, un minotauro dormido en cada una. Escarban antes de embestir: apártate y chocarán contra el muro, aturdidos y más vulnerables. Matar uno cura del todo, paga 800 y enseña **20 s de hilo hasta la salida**.
 - **Pinchos y sierras**, con ritmo fijo; los pinchos avisan antes de salir. Hieren a cualquier jugador.
 - **Siempre acaba.** A los 5 minutos la salida se revela a todos con su haz de luz.
 
@@ -65,7 +78,7 @@ Un estadio mítico: el laberinto de Dédalo convertido en deporte televisado.
 ## Equilibrio medido
 Bots de nivel medio, 4 jugadores (lo justo es 25 %), con el movimiento nuevo.
 - **Sigilos**, 716 rondas (margen ±4): Kite 28,1 · Brann 27,5 · Nox 25,9 · Iria 25,2 · Mora 22,3 · Vesper 20,7. Mediana 80 s. Quien queda marcado primero pierde el 70 % de las rondas: hay remontada de sobra.
-- **Super Maze**, 429 rondas (margen ±5): Iria 31,7 · Vesper 27,5 · Kite 25,0 · Nox 24,0 · Brann 20,9 · Mora 19,2. Mediana 91 s, 0,9 minotauros abatidos por ronda. Iria apunta algo fuerte: si se confirma con personas, bajar `MAZE.iriaThread`.
+- **Super Maze con oleadas**, solo 114 rondas (margen ±7 a ±14): Iria 30,4 · Mora 28,8 · Kite 23,7 · Vesper 22,9 · Brann 22,2 · Nox 20,3. Mediana 83 s, 9,6 muertes por ronda (4,3 antes de las oleadas), 100 % acaba en escape. Los bots no esquivan ni a la Gorgona ni al Cíclope: con personas será más fácil. Si Iria sigue arriba, bajar `MAZE.iriaThread`.
 
 Los bots no miden el engaño (Nox) ni la información compartida (Iria): son los primeros a vigilar con personas. Antes del movimiento nuevo, en equipos Nox salió algo fuerte (56 %) y las rondas, cortas; está sin volver a medir.
 Repetir: `npm run sim -- --rounds 1500 --skill 1`; probar números sin tocar nada: `--set RULES.extractTime=12`.

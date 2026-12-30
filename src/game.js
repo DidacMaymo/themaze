@@ -128,7 +128,7 @@ export class Game {
     if (alive) {
       const mias = S.ents.some((e) => e.kind === 'miasma' && S.players.find((p) => p.id === e.owner)?.team !== me.team && inMiasma(this.world, e, b));
       const mul = speedMul({ ...me, weapon: g.id }, mias);
-      for (let left = dt; left > 1e-5;) { const h = Math.min(left, 1 / 60); left -= h; stepBody(this.world, b, move, h, mul, fx.ghost > 0); if (b.justJumped) this.emit({ t: 'jump', id: this.id }); if (b.justLanded) this.emit({ t: 'land', id: this.id }); if (b.justSlid) this.emit({ t: 'slide', id: this.id }); if (b.justWall) this.emit({ t: 'walljump', id: this.id, nx: b.wnx, nz: b.wnz }); move.jump = move.tap = false; }
+      for (let left = dt; left > 1e-5;) { const h = Math.min(left, 1 / 60); left -= h; stepBody(this.world, b, move, h, mul, fx.ghost > 0); if (b.justJumped) this.emit({ t: 'jump', id: this.id }); if (b.justHop) this.emit({ t: 'hop', id: this.id, v: Math.hypot(b.vx, b.vz) }); if (b.justLanded) this.emit({ t: 'land', id: this.id }); if (b.justSlid) this.emit({ t: 'slide', id: this.id }); if (b.justWall) this.emit({ t: 'walljump', id: this.id, nx: b.wnx, nz: b.wnz }); move.jump = move.tap = false; }
     }
     // Arma
     const rate = fx.over > 0 ? CHARS.kite.ult.rate : 1, sp = Math.hypot(b.vx, b.vz);
@@ -155,7 +155,7 @@ export class Game {
     // Vista
     const ease = (from, to, v) => from + (to - from) * Math.min(1, dt * v);
     this.eye = ease(this.eye, b.low ? MOVE.eyeLow : MOVE.eye, 14);
-    this.fovAdd = ease(this.fovAdd, b.slide ? 9 : b.sprint && sp > MOVE.speed + 0.5 ? 5 : 0, 8);
+    this.fovAdd = ease(this.fovAdd, Math.max(b.slide ? 9 : b.sprint && sp > MOVE.speed + 0.5 ? 5 : 0, Math.min(16, (sp - MOVE.sprint) * 2.4)), 8);
     this.roll = ease(this.roll, b.slide ? 0.045 : !b.onGround && b.walls ? 0.07 * Math.sign(b.wnx * Math.cos(b.yaw) - b.wnz * Math.sin(b.yaw)) : 0, 9);
     const sh = this.settings.shake ? this.shake ** 2 * 0.03 : 0;
     const cam = { x: b.x, y: b.y + this.eye, z: b.z, roll: this.settings.shake ? this.roll : 0, yaw: b.yaw + (Math.random() - 0.5) * sh, pitch: b.pitch + (Math.random() - 0.5) * sh, fov: 0 };

@@ -3,7 +3,7 @@ import { MOVE, WEAPONS, CHARS, RULES } from './config.js';
 
 export function makeBody(x = 0, z = 0, yaw = 0) {
   return { x, y: 0, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0, onGround: true, dash: null, justLanded: false, justJumped: false,
-    low: false, slide: false, justSlid: false, justWall: false, slideCd: 0, lock: 0, tap: 0, walls: 0, wnx: 0, wnz: 0 };
+    low: false, slide: false, justSlid: false, justWall: false, justHop: false, slideCd: 0, lock: 0, tap: 0, walls: 0, wnx: 0, wnz: 0 };
 }
 
 /** Multiplicador de velocidad según estado público del jugador `p` (snapshot). */
@@ -44,7 +44,7 @@ function wallJump(world, b) {
 
 /** input: {mx, mz (−1..1, mz>0 = delante), jump (mantenido), tap (recién pulsado), sprint, crouch, ads} */
 export function stepBody(world, b, input, dt, mul = 1, ghost = false) {
-  b.justLanded = b.justJumped = b.justSlid = b.justWall = false;
+  b.justLanded = b.justJumped = b.justSlid = b.justWall = b.justHop = false;
   b.slideCd = Math.max(0, b.slideCd - dt); b.lock = Math.max(0, b.lock - dt); b.tap = input.tap ? 0.12 : Math.max(0, b.tap - dt);
   if (b.dash) {
     const s = Math.min(dt, b.dash.t), n = Math.max(1, Math.ceil(b.dash.v * s / 0.3));
@@ -81,7 +81,11 @@ export function stepBody(world, b, input, dt, mul = 1, ghost = false) {
     const k = Math.min(1, (b.onGround ? (L > 0 ? MOVE.friction * 1.3 : MOVE.friction) : MOVE.airAccel / 5) * dt);
     b.vx += (wx - b.vx) * k; b.vz += (wz - b.vz) * k;
   }
-  if ((input.jump || b.tap > 0) && b.onGround && mul > 0) { b.vy = MOVE.jump; b.onGround = b.slide = false; b.tap = 0; b.justJumped = true; }
+  if ((input.jump || b.tap > 0) && b.onGround && mul > 0) {
+    // Salto de conejo: con la C pulsada y a la carrera, cada salto suma velocidad
+    const cap = MOVE.hopMax * Math.min(1, mul); v = Math.hypot(b.vx, b.vz);
+    if (input.crouch && L > 0 && !ghost && v > MOVE.slideStart * Math.min(1, mul) && v < cap) { scaleTo(b, v, Math.min(cap, v + MOVE.hopBoost * mul)); b.justHop = true; }
+    b.vy = MOVE.jump; b.onGround = b.slide = false; b.tap = 0; b.justJumped = true; }
   else if (b.tap > 0 && !b.onGround && mul > 0 && !ghost && wallJump(world, b)) b.tap = 0;
   v = Math.hypot(b.vx, b.vz); if (v > MOVE.vMax) scaleTo(b, v, MOVE.vMax);
   const ox = b.x, oz = b.z, steps = Math.max(1, Math.ceil(Math.hypot(b.vx, b.vz) * dt / 0.2));

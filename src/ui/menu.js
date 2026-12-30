@@ -1,7 +1,9 @@
 // Portada, cómo se juega, ajustes y pausa.
 import { RULES, MAZE, MOBS, GAMES } from '../core/config.js';
 import { h, setText, setAttr, show, key, dec2 } from './dom.js';
-import { logo } from './icons.js';
+import { icon, logo } from './icons.js';
+import artClassic from './art/classic.jpg';
+import artMaze from './art/maze.jpg';
 
 export function createMenu(ctx) {
   const { api } = ctx;
@@ -20,29 +22,39 @@ export function createMenu(ctx) {
     if (!c) { state = { ...state, error: 'Escribe el código de la sala.' }; draw(); code.focus(); api.sound?.('error'); return; }
     api.join(c, n);
   });
-  const doCreate = withName((n) => api.create(n));
+  const doCreate = withName((n) => api.create(n, game));
+  // Los dos juegos, a la vista: se elige uno y las acciones de abajo se refieren a él
+  let game = GAMES[ctx.settings.game] ? ctx.settings.game : 'maze';
+  const pick = (g) => { if (g === game) return; game = g; api.sound?.('click'); ctx.save({ game }); draw(); };
+  const ART = { classic: artClassic, maze: artMaze };
+  const cards = ['maze', 'classic'].map((k) => ({ k, el: h('button', { class: 'mode ' + k, type: 'button', onclick: () => pick(k), ondblclick: () => bots.click() },
+    h('img', { src: ART[k], alt: '', draggable: 'false' }), h('span', { class: 'mode-txt' }, h('span', { class: 'mode-name' }, GAMES[k].name), h('span', { class: 'mode-desc' }, GAMES[k].long)),
+    k === 'maze' && h('span', { class: 'mode-foes', 'aria-hidden': 'true', html: Object.keys(MOBS).map((m) => icon(m)).join('') })) }));
+  const modes = h('div', { class: 'modes', role: 'group', 'aria-label': 'Elige el juego' }, cards.map((c) => c.el));
   const invite = h('button', { class: 'btn primary big', type: 'button', onclick: doJoin });
   const create = h('button', { class: 'btn big', type: 'button', onclick: doCreate }, 'Crear sala');
   const joinBtn = h('button', { class: 'btn', type: 'submit' }, 'Unirse');
   const joinRow = h('form', { class: 'joinrow', onsubmit: (e) => { e.preventDefault(); doJoin(); } },
-    h('label', { for: 'f-code', class: 'sr' }, 'Código de sala'), code, joinBtn);
-  const bots = h('button', { class: 'btn', type: 'button', onclick: withName((n) => api.practice(n)) }, 'Practicar contra bots');
+    h('label', { for: 'f-code', class: 'lbl' }, '¿Te han invitado?'), h('div', {}, code, joinBtn));
+  const bots = h('button', { class: 'btn big', type: 'button', onclick: withName((n) => api.practice(n, game)) }, 'Jugar con bots');
   name.addEventListener('keydown', (e) => { if (e.key === 'Enter') (state.code ? doJoin : doCreate)(); });
 
+  const invited = h('p', { class: 'invited' });
   const el = h('section', { class: 'screen menu', hidden: true },
-    h('div', { class: 'menu-col' },
-      h('header', {}, h('span', { class: 'the' }, 'THE'), h('div', { class: 'logo-wrap', html: logo() }),
-        h('p', { class: 'tag' }, 'Cuatro entran. El laberinto se mueve. Solo uno escapa.')),
-      h('div', { class: 'menu-form' },
-        h('label', { for: 'f-name', class: 'lbl' }, 'Nombre'), name, invite, create, joinRow, bots, status),
+    h('header', { class: 'menu-top' }, h('div', { class: 'menu-logo' }, h('span', { class: 'the' }, 'THE'), h('div', { html: logo() })),
+      h('p', { class: 'tag' }, 'Cuatro entran. Solo uno escapa.'),
       h('nav', { class: 'menu-nav' },
-        h('button', { class: 'link', type: 'button', onclick: () => ctx.modal('how') }, 'Cómo se juega'),
-        h('button', { class: 'link', type: 'button', onclick: () => ctx.modal('settings') }, 'Ajustes'))));
+        h('button', { class: 'link', type: 'button', onclick: () => ctx.modal('how', game) }, 'Cómo se juega'),
+        h('button', { class: 'link', type: 'button', onclick: () => ctx.modal('settings') }, 'Ajustes'))),
+    modes, invited,
+    h('div', { class: 'menu-bar' }, h('div', { class: 'menu-name' }, h('label', { for: 'f-name', class: 'lbl' }, 'Tu nombre'), name),
+      h('div', { class: 'menu-go' }, invite, create, bots), joinRow, status));
 
   function draw() {
     const busy = !!state.busy;
     show(invite, state.code); setText(invite, 'Unirse a la sala ' + (state.code || ''));
-    show(joinRow, !state.code);
+    show(joinRow, !state.code); show(modes, !state.code); show(invited, state.code); setText(invited, 'Te esperan en la sala ' + (state.code || ''));
+    for (const c of cards) setAttr(c.el, 'aria-pressed', String(c.k === game));
     setText(create, state.code ? 'Crear otra sala' : 'Crear sala');
     create.classList.toggle('primary', !state.code);
     for (const b of [invite, create, joinBtn, bots]) setAttr(b, 'disabled', busy);
@@ -86,7 +98,7 @@ const MAZE_DIAGRAMS = [
 const MAZE_STEPS = [
   ['Solo hay una salida', 'Todos salís del Claro, en el centro. Quien toca primero el portal gana la ronda.'],
   [`Cada ${MAZE.rules.shiftEvery} s todo cambia`, 'Unos muros se hunden y otros se alzan. El camino de antes ya no sirve.'],
-  ['Duendes y trampas', 'Los duendes salen cada vez más. Los pinchos avisan; las sierras no paran. Salta o deslízate.'],
+  ['Oleadas', 'Cada oleada estrena un villano y endurece a todos. Los pinchos avisan; las sierras no paran.'],
   ['Minotauros', `Duermen en su guarida. Haz que se estampen contra un muro. Matar a uno te cura y te enseña la salida ${MOBS.boss.thread} s.`],
 ];
 const STEPS = [
@@ -96,7 +108,7 @@ const STEPS = [
   [`Aguanta ${RULES.extractTime} segundos`, 'Quédate en la sala de la puerta. Un rival dentro bloquea la huida.'],
 ];
 const CONTROLS = [
-  [['W', 'A', 'S', 'D'], 'Moverse'], [['Mayús'], 'Esprintar'], [['C'], 'Agacharse sin ruido'], [['C'], 'Corriendo: deslizarse'], [['Espacio'], 'Saltar'], [['Espacio'], 'Junto a un muro: rebotar'],
+  [['W', 'A', 'S', 'D'], 'Moverse'], [['Mayús'], 'Andar'], [['C'], 'Agacharse sin ruido'], [['C'], 'Corriendo: deslizarse'], [['Espacio'], 'Saltar'], [['Espacio'], 'Junto a un muro: rebotar'], [['C', 'Espacio'], 'Mantener: acelerar a saltos'],
   [['Clic izq.'], 'Disparar'], [['Clic der.'], 'Apuntar'], [['R'], 'Recargar'], [['1', '2'], 'Cambiar de arma'], [['V'], 'Cuerpo a cuerpo'],
   [['Q'], 'Habilidad'], [['X'], 'Definitiva'], [['4'], 'Vial de vida'], [['G'], 'Orbe volátil'],
   [['B'], 'Tienda'], [['M'], 'Mapa grande'], [['Tab'], 'Marcador'],
@@ -104,7 +116,7 @@ const CONTROLS = [
 const steps = (list, pics) => h('ol', { class: 'steps' }, list.map(([t, d], i) => h('li', {}, h('div', { html: `<svg viewBox="0 0 160 84" aria-hidden="true">${pics[i]}</svg>` }), h('h3', {}, t), h('p', {}, d))));
 export function howContent(ctx, game = 'classic') {
   const classic = h('div', {}, steps(STEPS, DIAGRAMS), classicNote());
-  const maze = h('div', {}, steps(MAZE_STEPS, MAZE_DIAGRAMS), h('p', { class: 'how-shift' }, h('b', {}, 'Al morir vuelves al Claro.'), ` Allí nadie puede herirte y está la tienda. Si a los ${Math.floor(MAZE.rules.collapseAt / 60)} minutos nadie ha salido, la salida se revela a todos.`));
+  const maze = h('div', {}, steps(MAZE_STEPS, MAZE_DIAGRAMS), h('ul', { class: 'foes' }, Object.entries(MOBS).map(([k, m]) => h('li', { class: k }, h('span', { html: icon(k) }), h('div', {}, h('h3', {}, m.name), h('p', {}, m.tip))))), h('p', { class: 'how-shift' }, h('b', {}, 'Al morir vuelves al Claro.'), ` Allí nadie puede herirte y está la tienda. Si a los ${Math.floor(MAZE.rules.collapseAt / 60)} minutos nadie ha salido, la salida se revela a todos.`));
   let now = game; const draw = () => { show(classic, now !== 'maze'); show(maze, now === 'maze'); }; draw();
   return h('div', { class: 'how' }, ctx.segmented(Object.entries(GAMES).map(([k, g]) => [k, g.name]), () => now, (v) => { now = v; draw(); }).el, classic, maze, controls());
 }

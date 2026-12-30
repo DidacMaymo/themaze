@@ -14,11 +14,12 @@ export const MOVE = {
   jump: 6.4, gravity: 18, radius: 0.4, height: 1.8, eye: 1.62, head: 1.42, // y a partir de la cual cuenta cabeza
   step: 0.45,
   // Esprintar, deslizar y saltar de pared en pared
-  sprint: 8.4, vMax: 12.5,
+  sprint: 8.4, vMax: 15.5,
+  hopBoost: 1.7, hopMax: 15,     // saltar con la C pulsada: cada salto encadenado acelera, hasta hopMax
   slideStart: 5, slideBoost: 2.6, slideMax: 11.5, slideDrag: 5, slideEnd: 3.4, slideTurn: 1.8, slideCd: 1.8, // el impulso no se repite hasta pasado slideCd
   airTurn: 2.6, airDrag: 0.7,    // en el aire se conserva la inercia y se puede girar (rad/s)
-  wallReach: 0.25, wallPush: 5.2, wallUp: 6.4, wallMax: 3,
-  wallTop: 2.6,                  // altura máxima de los pies con saltos de pared: nunca se ve ni se pasa por encima de un muro
+  wallReach: 0.3, wallPush: 5.6, wallUp: 10, wallMax: 4,
+  wallTop: 2.92,                  // altura máxima de los pies con saltos de pared: nunca se ve ni se pasa por encima de un muro
   lowH: 1.2, eyeLow: 0.98,       // agachado o deslizando
   sprintLock: 0.3,               // s sin esprintar tras disparar
 };
@@ -104,8 +105,8 @@ export const CHAR_IDS = Object.keys(CHARS);
 
 // ---------- Modos ----------
 export const GAMES = {
-  classic: { name: 'Sigilos', desc: 'Reúne 3 sigilos y escapa por la puerta.' },
-  maze: { name: 'Super Maze', desc: 'Una salida, monstruos y muros que se mueven.' },
+  classic: { name: 'Sigilos', desc: 'Reúne 3 sigilos y escapa por la puerta.', long: 'Roba tres sigilos, corre a la puerta y aguanta mientras todos van a por ti.' },
+  maze: { name: 'Super Maze', desc: 'Una salida, oleadas de monstruos y muros que se mueven.', long: 'Una sola salida, siete villanos en oleadas y un laberinto que cambia. Gana quien la encuentre.' },
 };
 /** Super Maze: `rules` sustituye a RULES; el resto son el laberinto, las trampas y las criaturas. */
 export const MAZE = {
@@ -116,8 +117,27 @@ export const MAZE = {
   spikeEvery: 3.4, spikeUp: 0.9, spikeWarn: 0.5, spikeDmg: 35, sawDmg: 40, sawSpeed: 1.5, hazardCd: 0.9,
   iriaThread: 4,                 // s de hilo hacia la salida con Omnisciencia
 };
+/** Bestiario. `tip`: cómo se le vence, sale al presentarlo. charge/gaze/beam/burst: su ataque especial. cap: cuántos a la vez. */
 export const MOBS = {
-  goblin: { name: 'Duende', hp: 45, r: 0.42, h: 1.25, speed: 6.4, dmg: 12, range: 1.5, windup: 0.38, cd: 1.1, sight: 40, money: 40, ult: 3, min: 6, max: 14, growEvery: 30, respawn: 8 },
-  boss: { name: 'Minotauro', hp: 600, r: 0.95, h: 2.9, speed: 5.4, dmg: 35, range: 2.7, windup: 0.6, cd: 1.5, sight: 17, leash: 32, money: 800, ult: 30, respawn: 90, thread: 20,
-    charge: { min: 5.5, max: 20, windup: 0.95, speed: 15, dist: 24, dmg: 55, cd: 6, stun: 2.2, stunMul: 1.5, push: 11, lift: 5 } },
+  goblin: { name: 'Duende', tip: 'Solo es débil. Nunca viene solo', hp: 45, r: 0.42, h: 1.25, speed: 6.8, dmg: 13, range: 1.5, windup: 0.36, cd: 1, sight: 44, money: 40, ult: 3 },
+  hound: { name: 'Cerbero', tip: 'Se agacha y salta sobre ti: apártate de lado', hp: 70, r: 0.5, h: 1.15, speed: 8.6, dmg: 16, range: 1.7, windup: 0.32, cd: 1.2, sight: 52, money: 60, ult: 4, cap: 5,
+    charge: { min: 3, max: 9, windup: 0.5, lock: 0.15, speed: 15, dist: 8.5, dmg: 24, cd: 3.5, stun: 0.7, stunMul: 1.5 } },
+  amphora: { name: 'Ánfora maldita', tip: 'Explota. Dispárale cuando esté junto a otros', hp: 40, r: 0.42, h: 1.3, speed: 7.4, dmg: 0, range: 2.3, windup: 0.75, cd: 1, sight: 48, money: 50, ult: 4, cap: 5,
+    burst: { radius: 4, dmg: 60 } },
+  shade: { name: 'Espectro', tip: 'Atraviesa los muros. Dispárale cuando asome', hp: 90, r: 0.45, h: 2, speed: 4.4, dmg: 24, range: 1.7, windup: 0.5, cd: 1.3, sight: 60, money: 80, ult: 6, cap: 3, ghost: true },
+  gorgon: { name: 'Gorgona', tip: 'Si la miras cuando brilla, te convierte en piedra', hp: 150, r: 0.5, h: 2, speed: 4.8, dmg: 16, range: 2, windup: 0.4, cd: 1.2, sight: 44, money: 120, ult: 10, cap: 2,
+    gaze: { min: 0, max: 17, windup: 1.15, lock: 0, cos: 0.72, dmg: 28, root: 1.4, cd: 6 } },
+  cyclops: { name: 'Cíclope', tip: 'Su rayo pasa alto: agáchate o deslízate con la C', hp: 340, r: 0.8, h: 2.8, speed: 4.2, dmg: 32, range: 2.6, windup: 0.6, cd: 1.6, sight: 40, money: 200, ult: 15, cap: 2,
+    beam: { min: 3, max: 26, windup: 1.2, lock: 0.35, width: 0.75, height: 1.35, dmg: 50, cd: 5 } },
+  boss: { name: 'Minotauro', tip: 'Haz que se estampe contra un muro', hp: 600, r: 0.95, h: 2.9, speed: 5.4, dmg: 35, range: 2.7, windup: 0.6, cd: 1.5, sight: 17, leash: 32, money: 800, ult: 30, respawn: 90, thread: 20,
+    charge: { min: 5.5, max: 20, windup: 0.95, lock: 0.25, speed: 15, dist: 24, dmg: 55, cd: 6, stun: 2.2, stunMul: 1.5, push: 11, lift: 5 } },
+};
+/** Oleadas del Super Maze. Cada una estrena un villano (en orden distinto cada ronda) y endurece a todos. */
+export const WAVES = {
+  first: 6, every: 30, rest: 6,  // s hasta la primera, entre oleadas, y respiro si se limpia antes
+  slots: 22, size: 9, grow: 4, max: 34, gap: 0.3,
+  weights: { goblin: 5, hound: 2.4, amphora: 2, shade: 1.6, gorgon: 1.1, cyclops: 0.9 },
+  hp: 0.08, dmg: 0.07, speed: 0.025, steps: 7, // dureza extra por oleada, hasta `steps` oleadas
+  hunter: 3,                     // cada cuántas oleadas viene un Minotauro cazador
+  hunterSight: 90,
 };

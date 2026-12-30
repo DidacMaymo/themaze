@@ -153,21 +153,29 @@ test('Super Maze por red: se elige en la sala, mismo laberinto y criaturas, y ga
 test('Super Maze con gráficos: esprintar, deslizarse, rebotar en un muro y escapar', async ({ page }) => {
   const errors = []; watch(page, errors); await low(page.context());
   await page.goto('/'); await page.waitForFunction(() => window.__maze);
-  await q(page, () => __maze.api.practice('Solo'));
-  await page.getByRole('button', { name: 'Super Maze' }).click(); await page.getByRole('button', { name: '1', exact: true }).click();
+  // Por el menú, como cualquiera: elegir juego, nombre y a jugar
+  await page.getByRole('button', { name: /^Sigilos/ }).click(); await page.getByRole('button', { name: /^Super Maze/ }).click();
+  await page.fill('#f-name', 'Solo'); await page.getByRole('button', { name: 'Jugar con bots' }).click();
+  await page.waitForFunction(() => __maze.session?.L?.game === 'maze'); await page.getByRole('button', { name: '1', exact: true }).click();
   await q(page, () => { __maze.api.setChar('kite'); __maze.api.start(); });
   await page.waitForFunction(() => __maze.game?.V); await page.mouse.click(480, 300);
   await q(page, () => { __maze.session.match.t = 999; __maze.session.brains.clear(); }); await page.waitForFunction(() => __maze.game.V.S.phase === 'live');
   await q(page, () => { window.seen = {}; const g = __maze.game, h = g.handle.bind(g); g.handle = (e, V) => { seen[e.t] = 1; h(e, V); }; const l = g.world.maze.lairs[1]; __maze.session.match.mobs.list.forEach((m) => { m.on = false; m.wait = 1e9; }); Object.assign(g.body, { x: l.x, z: l.z + 6.5, yaw: 0, vx: 0, vz: 0 }); });
-  await page.keyboard.down('ShiftLeft'); await page.keyboard.down('KeyW');
+  await page.keyboard.down('KeyW'); // se corre sin tocar Mayús
   await page.waitForFunction(() => Math.hypot(__maze.game.body.vx, __maze.game.body.vz) > 7, null, { timeout: 20000 });
-  await page.keyboard.down('KeyC'); await page.waitForFunction(() => window.seen.slide, null, { timeout: 10000 }); await page.keyboard.up('KeyC'); await page.keyboard.up('KeyW'); await page.keyboard.up('ShiftLeft');
+  await page.keyboard.down('KeyC'); await page.waitForFunction(() => window.seen.slide, null, { timeout: 10000 }); await page.keyboard.up('KeyC'); await page.keyboard.up('KeyW');
   await page.waitForFunction(() => !__maze.game.body.slide && !__maze.game.body.low);
   await q(page, () => { const g = __maze.game, l = g.world.maze.lairs[1]; Object.assign(g.body, { x: l.x - 6.85, z: l.z, y: 1, yaw: Math.PI / 2, vx: -6, vz: 0, vy: 2, onGround: false }); });
   for (let i = 0; i < 8 && !(await q(page, () => window.seen.walljump)); i++) {
     await q(page, () => { const g = __maze.game, l = g.world.maze.lairs[1]; Object.assign(g.body, { x: l.x - 6.85, z: l.z, y: 1.2, vx: -4, vz: 0, vy: 2, onGround: false }); }); await page.keyboard.press('Space', { delay: 60 }); await page.waitForTimeout(120);
   }
   expect(await q(page, () => window.seen.walljump)).toBe(1);
+  // Los siete villanos se dibujan, atacan y mueren sin errores
+  await q(page, () => { const m = __maze.session.match, l = __maze.game.world.maze.lairs[1]; window.god = setInterval(() => { m.players[0].hp = 100; m.players[0].fx.protect = 0; }, 30); Object.assign(__maze.game.body, { x: l.x, z: l.z + 5, y: 0, yaw: 0, vx: 0, vz: 0 }); ['goblin', 'hound', 'amphora', 'shade', 'gorgon', 'cyclops', 'boss'].forEach((k, i) => { const o = m.mobs.list.find((o) => o.id === (k === 'boss' ? 'b1' : 'g' + i)); m.mobs.appear(o, { x: l.x - 4 + i * 1.3, z: l.z - 3 }, k); o.ccd = 0.5; }); });
+  await page.waitForFunction(() => window.seen.gaze && window.seen.beam && window.seen.boom, null, { timeout: 30000 });
+  await q(page, () => { const m = __maze.session.match.mobs; m.list.forEach((o) => { if (o.on) m.hurt(o, 9999, null); o.wait = 1e9; }); clearInterval(window.god); });
+  await page.waitForFunction(() => window.seen.mobDie && __maze.game.V.S.mobs.every((m) => !m.on));
+  await q(page, () => { const p = __maze.session.match.players[0]; p.hp = 100; p.fx.root = 0; });
   // Embestida contra la pared: el golpe te saca de debajo del minotauro
   const far = await q(page, async () => { const g = __maze.game, l = g.world.maze.lairs[1], x = l.x, z = l.z + 6.4; Object.assign(g.body, { x, z, y: 0, vx: 0, vz: 0, vy: 0, onGround: true }); g.fling({ sx: x, sz: z - 2 }); await new Promise((r) => { const t = setInterval(() => { if (g.body.onGround) { clearInterval(t); r(); } }, 50); }); return Math.hypot(g.body.x - x, g.body.z - z); });
   expect(far).toBeGreaterThan(2);

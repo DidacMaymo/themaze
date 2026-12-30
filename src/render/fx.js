@@ -2,7 +2,7 @@
 // al disparar solo se escriben unos números en un búfer circular, no se crean objetos.
 import * as THREE from 'three';
 import { GLSL_NOISE } from './sculpt.js';
-import { CHARS, WEAPONS, NADE, WALL_H } from '../core/config.js';
+import { CHARS, WEAPONS, NADE, WALL_H, MOBS } from '../core/config.js';
 import { playerColor, playerById, objective, hasThread } from '../core/view.js';
 
 const NP = 2600, NT = 72, ND = 110, NB = 22, NPATH = 640, { PI, sin, cos, min, max, hypot, random } = Math;
@@ -141,11 +141,17 @@ export class Fx {
       case 'extractStart': if (who) this.burst('ring', who.x, who.y + 0.05, who.z, acc, 0.8, { r0: 4.5, r1: 0.6, a: 1.1, ease: 1 }); return;
       case 'escape': if (who) { const { x, z } = who; this.burst('col', x, 0, z, WHITE, 1.6, { r0: 0.5, r1: 2.4, h0: 6, h1: 26, a: 1.4 }); this.burst('col', x, 0, z, acc, 2.4, { r0: 1.2, r1: 4, h0: 4, h1: 16, a: 1 }); this.burst('ring', x, 0.05, z, acc, 1.2, { r0: 0.4, r1: 9, a: 1.4 }); this.sparks(60, x, 1.2, z, 0, 0.9, 0, 9, acc, { kind: SHARD, size: 0.12, life: 1.5, g: 5 }); this.flash(x, 2, z, acc, 40, 3); } return;
       case 'heal': case 'pickup': if (who && !mine) for (let i = 0; i < 16; i++) this.p(SOFT, who.x + rnd(-0.4, 0.4), who.y + rnd(0.1, 1.4), who.z + rnd(-0.4, 0.4), 0, rnd(0.5, 1.4), 0, rnd(0.5, 1), 0.09, 0.02, GREEN, 0.9); return;
-      case 'mobSpawn': if (e.k === 'goblin') this.puff(8, e.x, 0.3, e.z, 1.3, 0.4, 1.4, C_MOSS, 0.5, 0.9, 0.7); return;
-      case 'mobHit': if (e.by !== undefined) { const y = e.k === 'boss' ? 1.7 : 0.8; this.sparks(6, e.x, y, e.z, 0, 0.4, 0, 3, e.k === 'boss' ? RED : LIME, { kind: SHARD, size: 0.055, life: 0.4 }); } return;
-      case 'mobDie': { const b = e.k === 'boss', c = b ? RED : LIME, y = b ? 1.5 : 0.7; this.sparks(b ? 60 : 20, e.x, y, e.z, 0, 0.5, 0, b ? 8 : 4.5, c, { kind: SHARD, size: b ? 0.13 : 0.08, life: b ? 1.3 : 0.7, g: 7 }); this.puff(b ? 16 : 6, e.x, y, e.z, b ? 3 : 1.4, 0.5, b ? 2.6 : 1.4, b ? SMOKE : C_MOSS, 0.5, 1.2, 1); this.burst('ring', e.x, 0.05, e.z, c, 0.6, { r0: 0.3, r1: b ? 8 : 2, a: 1 }); if (b) { this.burst('col', e.x, 0, e.z, GOLD, 1.6, { r0: 0.8, r1: 1.8, h0: 3, h1: 14, a: 1 }); this.flash(e.x, 2, e.z, GOLD, 34, 4); } return; }
+      case 'mobSpawn': if (e.k !== 'boss') { this.puff(8, e.x, 0.3, e.z, 1.3, 0.4, 1.4, e.k === 'goblin' ? C_MOSS : SMOKE, 0.5, 0.9, 0.7); this.burst('ring', e.x, 0.05, e.z, BLOOD[e.k], 0.6, { r0: 0.2, r1: 1.6, a: 0.8 }); } return;
+      case 'mobHit': if (e.by !== undefined) { const y = MOBS[e.k].h * 0.6; this.sparks(6, e.x, y, e.z, 0, 0.4, 0, 3, BLOOD[e.k], { kind: SHARD, size: 0.055, life: 0.4 }); } return;
+      case 'mobDie': { const b = e.k === 'boss' || e.k === 'cyclops', c = BLOOD[e.k], y = MOBS[e.k].h * 0.5; this.sparks(b ? 60 : 20, e.x, y, e.z, 0, 0.5, 0, b ? 8 : 4.5, c, { kind: SHARD, size: b ? 0.13 : 0.08, life: b ? 1.3 : 0.7, g: 7 }); this.puff(b ? 16 : 6, e.x, y, e.z, b ? 3 : 1.4, 0.5, b ? 2.6 : 1.4, b ? SMOKE : e.k === 'goblin' ? C_MOSS : SMOKE, 0.5, 1.2, 1); this.burst('ring', e.x, 0.05, e.z, c, 0.6, { r0: 0.3, r1: b ? 8 : 2, a: 1 }); if (b) { this.burst('col', e.x, 0, e.z, GOLD, 1.6, { r0: 0.8, r1: 1.8, h0: 3, h1: 14, a: 1 }); this.flash(e.x, 2, e.z, GOLD, 34, 4); } return; }
       case 'roar': this.burst('ring', e.x, 0.06, e.z, RED, 0.8, { r0: 0.6, r1: e.hot ? 5 : 9, a: 1 }); if (e.hot) this.puff(6, e.x, 0.2, e.z, 1.6, 0.4, 1.3, DUST, 0.4, 0.8, 0.4); return;
-      case 'charge': this.puff(12, e.x, 0.3, e.z, 2.6, 0.6, 2, DUST, 0.5, 1, 0.6); this.flash(e.x, 1.4, e.z, RED, 16, 6); return;
+      case 'gaze': this.burst('ring', e.x, 1.6, e.z, GAZE, 0.5, { r0: 0.3, r1: 7, a: 1.3 }); this.burst('ball', e.x, 1.6, e.z, GAZE, 0.35, { r0: 0.2, r1: 1.4, a: 1.2 }); this.flash(e.x, 1.7, e.z, GAZE, 26, 4);
+        for (const id of e.got) { const p = playerById(S, id); if (p) { this.puff(8, p.x, p.y + 0.8, p.z, 0.8, 0.3, 1, ASH, 0.6, 1.1, 0.3); this.sparks(20, p.x, p.y + 1, p.z, 0, 0.5, 0, 3, ASH, { kind: SHARD, size: 0.09, life: 0.8, g: 8 }); } } return;
+      case 'beam': { const h = MOBS.cyclops.beam.height, o = _v2.set(e.x, h + 0.25, e.z), L = hypot(e.ex - e.x, e.ez - e.z) || 1; for (const [w, c, l] of [[0.34, RED, 0.45], [0.16, HOT, 0.38], [0.07, WHITE, 0.3]]) for (let i = 0; i < 2; i++) this.tracer(o, e.ex, h, e.ez, c, w, l);
+        for (let d = 1; d < L; d += 1.1) this.p(SOFT, e.x + (e.ex - e.x) * d / L, h + rnd(-0.1, 0.1), e.z + (e.ez - e.z) * d / L, rnd(-0.4, 0.4), rnd(-0.2, 0.6), rnd(-0.4, 0.4), rnd(0.3, 0.7), 0.35, 0.05, RED, 0.9, 0, 1);
+        this.sparks(26, e.ex, h, e.ez, (e.x - e.ex) / L, 0.3, (e.z - e.ez) / L, 7, HOT, { life: 0.6 }); this.puff(6, e.ex, h, e.ez, 1.4, 0.3, 1.2, SMOKE, 0.5); this.flash(e.ex, h, e.ez, RED, 26, 5); return; }
+      case 'hop': if (who) { const k = min(1, max(0, ((e.v || 9) - 8) / 7)); this.puff(3, who.x, 0.1, who.z, 1.4, 0.25, 0.9, DUST, 0.3, 0.6, 0.2); this.burst('ring', who.x, 0.05, who.z, _c.copy(DUST).lerp(acc, k), 0.4, { r0: 0.3, r1: 1.2 + k * 1.6, a: 0.4 + k * 0.6 }); } return;
+      case 'charge': if (e.id[0] === 'g') { this.puff(5, e.x, 0.2, e.z, 1.6, 0.3, 1, DUST, 0.4, 0.7, 0.3); return; } this.puff(12, e.x, 0.3, e.z, 2.6, 0.6, 2, DUST, 0.5, 1, 0.6); this.flash(e.x, 1.4, e.z, RED, 16, 6); return;
       case 'slam': this.puff(18, e.x, 1, e.z, 3.2, 0.7, 2.6, DUST, 0.5, 1.4, 1.2); this.sparks(24, e.x, 1.4, e.z, 0, 0.6, 0, 7, HOT, { life: 0.5, size: 0.02 }); this.burst('ring', e.x, 0.05, e.z, DUST, 0.6, { r0: 0.5, r1: 6, a: 0.9 }); return;
       case 'slide': if (who) { this.puff(mine ? 3 : 7, who.x, 0.1, who.z, 1.2, 0.25, 1, DUST, 0.32, 0.7, 0.15); this.sparks(mine ? 5 : 10, who.x, 0.08, who.z, -who.vx * 0.1, 0.5, -who.vz * 0.1, 3, HOT, { life: 0.3, size: 0.01 }); } return;
       case 'walljump': if (who) { const x = who.x - (e.nx || 0) * 0.4, z = who.z - (e.nz || 0) * 0.4; this.puff(5, x, who.y + 0.3, z, 1, 0.2, 0.8, DUST, 0.35, 0.6, 0.2); this.sparks(8, x, who.y + 0.3, z, (e.nx || 0) * 0.8, 0.3, (e.nz || 0) * 0.8, 3.2, HOT, { life: 0.28, size: 0.01 }); } return;
@@ -241,4 +247,4 @@ export class Fx {
     put(pts[n * 2 - 2], pts[n * 2 - 1]); this.pathN = k; this.pg.setDrawRange(0, (k - 1) * 6); P.needsUpdate = Q.needsUpdate = true;
   }
 }
-const _c = new THREE.Color(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), LIME = C('#b9e04a'), C_MOSS = C('#31451c'), C_NOX = C('#3a1526'), C_VES = C('#2b2348');
+const _c = new THREE.Color(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), LIME = C('#b9e04a'), BLOOD = { goblin: LIME, hound: HOT, amphora: C('#e0703a'), shade: C('#8fe3ff'), gorgon: C('#a8e06a'), cyclops: C('#c9a6e0'), boss: RED }, GAZE = C('#e6ff4a'), C_MOSS = C('#31451c'), C_NOX = C('#3a1526'), C_VES = C('#2b2348');

@@ -7,7 +7,7 @@ import { dist2d } from '../../src/core/world.js';
 import { ST } from '../../src/core/mobs.js';
 import { resolveShot } from '../../src/core/gun.js';
 import { shotTargets, objective, hasThread } from '../../src/core/view.js';
-import { MAZE, MOBS, NADE, WEAPONS, CHAR_IDS, MOVE } from '../../src/core/config.js';
+import { MAZE, MOBS, WAVES, NADE, WEAPONS, CHAR_IDS, MOVE } from '../../src/core/config.js';
 
 const DT = 1 / 30;
 const mk = (o = {}, chars = ['kite', 'brann', 'iria', 'nox']) => new Match({ seed: 7, game: 'maze', players: chars.map((char, i) => ({ id: 'p' + i, name: 'P' + i, char })), ...o, rules: { firstBuyTime: 0.01, ...o.rules } });
@@ -117,9 +117,35 @@ describe('criaturas', () => {
     m.cmd('p0', { c: 'melee' }); expect(o.on).toBe(false);
     const b = wake(m, 'b0', l.x, l.z - 3); m.mobs.blast({ x: b.x + 1, y: 0.2, z: b.z }, NADE.radius, NADE.dmg, p); expect(b.hp).toBeLessThan(MOBS.boss.hp);
   });
+  const duel = (type, dx, chars) => { const m = quiet(live({}, chars)), l = lair(m), p = m.players[0]; Object.assign(p, { x: l.x, z: l.z, y: 0, hp: 100, armor: 0, yaw: -Math.PI / 2 }); p.fx.protect = 0; const o = m.mobs.list.find((q) => q.id === 'g0'); m.mobs.appear(o, { x: l.x + dx, z: l.z }, type); o.ccd = 0; return { m, p, o, l }; };
+  const until = (m, f, s = 5) => { for (let t = 0; t < s; t += DT) { m.update(DT); if (f()) return true; } return false; };
+  it('la Gorgona petrifica a quien la mira, y a quien aparta la vista no', () => {
+    const a = duel('gorgon', 6); expect(until(a.m, () => a.p.fx.root > 0)).toBe(true); expect(a.p.hp).toBeLessThan(100);
+    const b = duel('gorgon', 6); b.p.yaw = Math.PI / 2; expect(until(b.m, () => ev(b.m, 'gaze').length > 0)).toBe(true); expect(b.p.fx.root).toBe(0); expect(b.p.hp).toBe(100);
+  });
+  it('el rayo del Cíclope avisa, alcanza de pie y pasa por encima de quien se agacha', () => {
+    for (const low of [false, true]) { const { m, p, o } = duel('cyclops', 6); let aim = 0; expect(until(m, () => { if (o.st === ST.aim) aim += DT; p.low = low; return ev(m, 'beam').length > 0; })).toBe(true); expect(aim).toBeGreaterThan(1); expect(p.hp).toBe(low ? 100 : 100 - MOBS.cyclops.beam.dmg); }
+  });
+  it('el Cerbero salta sobre su presa', () => { const { m, p, o } = duel('hound', 6); let leap = false; expect(until(m, () => { leap ||= o.st === ST.charge; return p.hp < 100; })).toBe(true); expect(leap).toBe(true); });
+  it('el Ánfora revienta y también hiere a los monstruos; quien la rompe se lleva el mérito', () => {
+    const { m, p, o, l } = duel('amphora', 2); expect(until(m, () => p.hp < 100)).toBe(true); expect(o.on).toBe(false);
+    const q = duel('amphora', 6), g = wake(q.m, 'g1', q.l.x + 6, q.l.z + 1), r = q.m.players[1]; Object.assign(r, { x: q.l.x + 5, z: q.l.z, hp: 5, armor: 0 }); r.fx.protect = 0; q.m.mobs.hurt(q.o, 999, q.p, 'pulse');
+    expect(g.on).toBe(false); expect(r.alive).toBe(false); expect(q.p.stats.k).toBe(1); expect(l).toBeTruthy();
+  });
+  it('el Espectro atraviesa los muros en línea recta', () => {
+    const { m, p, o, l } = duel('shade', 6); let inside = 0; Object.assign(o, { x: l.x + 14, z: l.z + 5 }); const d0 = dist2d(o, p);
+    until(m, () => { const q = { x: o.x, y: 0, z: o.z }; if (m.world.resolve(q, 0.3)) inside++; return p.hp < 100; }, 8); expect(inside).toBeGreaterThan(3); expect(p.hp).toBeLessThan(100); expect(d0).toBeGreaterThan(10);
+  });
+  it('oleadas: crecen, estrenan un villano cada una, se endurecen y traen al cazador', () => {
+    const m = live(), W = m.mobs, got = []; m.world.maze.hazards.length = 0; const spots = m.world.maze.lairs; let seen = new Set();
+    for (let t = 0; t < 200; t += DT) { m.players.forEach((p, i) => Object.assign(p, { x: spots[i].x, z: spots[i].z, hp: 100, alive: true })); m.update(DT); got.push(...ev(m, 'wave')); for (const o of W.list) if (o.on) { seen.add(o.type); if (o.hunt) seen.add('hunter'); if (t % 3 < DT) W.hurt(o, o.home && !o.hunt ? 0 : 9999, null); } }
+    expect(got.length).toBeGreaterThanOrEqual(6); expect(got[2].size).toBeGreaterThan(got[0].size); expect(new Set(got.slice(0, 5).map((e) => e.fresh)).size).toBe(5); expect(got[WAVES.hunter - 1].hunter).toBe(true);
+    for (const k of [...Object.keys(MOBS), 'hunter']) expect(seen).toContain(k);
+    expect(W.tough('goblin').hp).toBeGreaterThan(MOBS.goblin.hp);
+  });
   it('nunca entran en el Claro ni acaban dentro de un muro', () => {
     const m = live(); let ticks = 0;
-    for (let t = 0; t < 40; t += DT) { m.players.forEach((p, i) => { const q = m.world.maze.spawns[i]; Object.assign(p, { x: q.x * 1.75, z: q.z * 1.75, hp: 100, alive: true }); m.world.resolve(p); }); m.update(DT); for (const o of m.mobs.alive()) { ticks++; expect(m.world.isSafe(o.x, o.z)).toBe(false); const q = { x: o.x, y: 0, z: o.z }; m.world.resolve(q, 0.3); expect(dist2d(q, o)).toBeLessThan(0.25); } }
+    for (let t = 0; t < 40; t += DT) { m.players.forEach((p, i) => { const q = m.world.maze.spawns[i]; Object.assign(p, { x: q.x * 1.75, z: q.z * 1.75, hp: 100, alive: true }); m.world.resolve(p); }); m.update(DT); for (const o of m.mobs.alive()) { ticks++; expect(m.world.isSafe(o.x, o.z)).toBe(false); if (o.K.ghost) continue; const q = { x: o.x, y: 0, z: o.z }; m.world.resolve(q, 0.3); expect(dist2d(q, o)).toBeLessThan(0.25); } }
     expect(ticks).toBeGreaterThan(1000);
   });
 });
@@ -132,5 +158,5 @@ it('los bots encuentran la salida solos y sin atascarse', () => {
     expect(m.phase).toBe('matchEnd'); expect(m.lastReason).toBe('escape');
   }
 }, 60000);
-it('el snapshot sigue siendo JSON puro y ligero', () => { const s = JSON.stringify(live().snapshot()); expect(JSON.parse(s).mobs.length).toBe(4 + MOBS.goblin.max); expect(s.length).toBeLessThan(7000); });
+it('el snapshot sigue siendo JSON puro y ligero', () => { const s = JSON.stringify(live().snapshot()); expect(JSON.parse(s).mobs.length).toBe(5 + WAVES.slots); expect(s.length).toBeLessThan(7000); });
 it('cada muro móvil está cerrado en un estado y abierto en el otro', () => { const m = generateSuperMaze(12); for (const e of m.shifters) expect(isClosed(m.edges[e], 0)).not.toBe(isClosed(m.edges[e], 1)); });

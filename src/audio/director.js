@@ -38,16 +38,21 @@ export class Director {
       case 'land': this.who(V, 'land', e.id, { own: 0.5 }); break;
       case 'slide': this.who(V, 'slide', e.id, { own: 0.55 }); break;
       case 'walljump': this.who(V, 'walljump', e.id, { own: 0.6 }); break;
-      case 'mobSpawn': if (e.k === 'goblin') eng.play('goblin', { pos: pos(0.8), key: e.id }); break;
+      case 'mobSpawn': if (e.k !== 'boss') eng.play({ hound: 'bark', shade: 'wail', gorgon: 'hiss', cyclops: 'roar' }[e.k] || 'goblin', { pos: pos(0.8), key: e.id, rate: e.k === 'cyclops' ? 1.35 : e.k === 'amphora' ? 1.5 : 1 }); break;
+      case 'wave': eng.play('waveHorn'); if (e.hunter) eng.play('roar', { delay: 1.4, vol: 0.6 }); eng.duck(-7, 2); break;
+      case 'aim': eng.play({ gorgon: 'hiss', cyclops: 'beamUp' }[e.k] || 'bark', { pos: pos(1.4), key: e.id, rate: e.k === 'hound' ? 0.75 : 1 }); break;
+      case 'gaze': eng.play('petrify', { pos: pos(1.6), vol: e.got.length ? 1 : 0.5 }); break;
+      case 'beam': eng.play('beam', { pos: pos(1.4) }); if (this.dist(V, e) < 25) eng.duck(-6, 0.6); break;
+      case 'hop': this.who(V, 'hop', e.id, { own: 0.6 }); break;
       case 'roar': eng.play('roar', { pos: pos(2), rate: e.hot ? 1.15 : 1, key: e.id }); if (this.dist(V, e) < 40) eng.duck(-7, 1.2); break;
-      case 'charge': eng.play('charge', { pos: pos(), key: e.id, follow: (X) => { const m = X.S.mobs?.find((o) => o.id === e.id); return m && { x: m.x, y: 1, z: m.z }; } }); break;
+      case 'charge': if (e.id[0] === 'g') { eng.play('bark', { pos: pos(), key: e.id, rate: 1.15 }); break; } eng.play('charge', { pos: pos(), key: e.id, follow: (X) => { const m = X.S.mobs?.find((o) => o.id === e.id); return m && { x: m.x, y: 1, z: m.z }; } }); break;
       case 'slam': eng.play('slam', { pos: pos() }); if (this.dist(V, e) < 30) eng.duck(-6, 0.6); break;
       case 'mobHit': {
-        if (e.act) { const m = V.S.mobs?.find((o) => o.id === e.id); if (m) eng.play(e.k === 'boss' ? 'bossSwing' : 'goblinSwing', { pos: { x: m.x, y: 1.2, z: m.z }, key: e.id }); }
+        if (e.act) { const m = V.S.mobs?.find((o) => o.id === e.id); if (m) eng.play(e.k === 'boss' || e.k === 'cyclops' ? 'bossSwing' : 'goblinSwing', { pos: { x: m.x, y: 1.2, z: m.z }, key: e.id }); }
         else { if (e.by && this.mine(V, e.by)) eng.play('hit', { key: 'h', rate: e.k === 'boss' ? 0.8 : 1.1 }); eng.play('body', { pos: pos(), key: e.id }); }
         break;
       }
-      case 'mobDie': eng.play(e.k === 'boss' ? 'bossDie' : 'goblinDie', { pos: pos() }); if (e.by && this.mine(V, e.by) && e.k === 'boss') eng.play('power', { delay: 0.6 }); break;
+      case 'mobDie': eng.play(e.k === 'boss' || e.k === 'cyclops' ? 'bossDie' : e.k === 'shade' ? 'wail' : 'goblinDie', { pos: pos(), rate: { hound: 0.75, cyclops: 1.25, shade: 1.3 }[e.k] || 1 }); if (e.by && this.mine(V, e.by) && e.k === 'boss') eng.play('power', { delay: 0.6 }); break;
       case 'fire': this.fire(e, V, foe(e.id)); break;
       case 'empty': eng.play('empty'); break;
       case 'weapon': this.stopReload(e.id ?? me?.id); this.who(V, 'weapon', e.id ?? me?.id); break;

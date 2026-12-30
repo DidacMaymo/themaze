@@ -14,7 +14,7 @@ import { createHud } from './hud.js';
 import { createShop } from './shop.js';
 import { createScoreboard, createEnd } from './results.js';
 
-export const DEFAULTS = { name: '', sens: 1, fov: 90, quality: 'medium', master: 0.8, music: 0.5, sfx: 0.9, minimapRotate: true, shake: true, invertY: false, autoSprint: false };
+export const DEFAULTS = { name: '', game: 'maze', sens: 1, fov: 90, quality: 'medium', master: 0.8, music: 0.5, sfx: 0.9, minimapRotate: true, shake: true, invertY: false, autoSprint: true };
 
 export function createUI(root, api) {
   let settings = { ...DEFAULTS, ...(api.settings || {}) };
@@ -35,10 +35,10 @@ export function createUI(root, api) {
       draw();
       return { el: h('div', { class: 'seg', role: 'group', 'aria-labelledby': labelId }, btns), draw };
     },
-    modal(kind) {
+    modal(kind, game = L?.game) {
       opener = document.activeElement;
       modalTitle.textContent = kind === 'how' ? 'Cómo se juega' : 'Ajustes';
-      modalBody.replaceChildren(kind === 'how' ? howContent(ctx, L?.game) : settingsContent(ctx));
+      modalBody.replaceChildren(kind === 'how' ? howContent(ctx, game) : settingsContent(ctx));
       modal.hidden = false; modalClose.focus();
     },
   };

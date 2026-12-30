@@ -18,8 +18,8 @@ const linkFor = (code) => location.href.split('#')[0] + '#sala=' + code;
 const setHash = (code) => history.replaceState(null, '', code ? '#sala=' + code : location.pathname + location.search);
 
 const api = {
-  create: (name) => open(name, (s) => s.host(name)),
-  practice: (name) => open(name, (s) => { s.host(name, { offline: true }); for (let i = 0; i < 3; i++) s.do({ a: 'bot', v: 1 }); }),
+  create: (name, game) => open(name, (s) => s.host(name, { game })),
+  practice: (name, game) => open(name, (s) => { s.host(name, { offline: true, game }); for (let i = 0; i < 3; i++) s.do({ a: 'bot', v: 1 }); }),
   join(code, name) {
     code = String(code || '').trim().toUpperCase().replace(/.*SALA=/, '');
     if (!code) return ui.menu({ error: 'Escribe el código de la sala.' });

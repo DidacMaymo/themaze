@@ -8,7 +8,7 @@ import { createMinimap } from './minimap.js';
 const GATES = ['Norte', 'Este', 'Sur', 'Oeste'];
 const ROOMS = { vault: 'Bóveda', shrine: 'Santuario', gate: 'Puerta', heart: 'Corazón', lair: 'Guarida' };
 const CAUSE = { melee: 'cuerpo a cuerpo', nade: 'un orbe volátil', trap: 'un cepo', miasma: 'miasma' };
-const BEAST = { goblin: 'Te ha cazado un duende', boss: 'Te ha aplastado un minotauro', spikes: 'Has caído en los pinchos', saw: 'Te ha alcanzado una sierra' };
+const BEAST = { goblin: 'Te ha cazado un duende', hound: 'Te ha devorado un Cerbero', amphora: 'Te ha reventado un ánfora maldita', shade: 'Un Espectro se ha llevado tu alma', gorgon: 'La Gorgona te ha convertido en piedra', cyclops: 'Te ha fulminado un Cíclope', boss: 'Te ha aplastado un minotauro', spikes: 'Has caído en los pinchos', saw: 'Te ha alcanzado una sierra' };
 const FX = { root: ['trap', 'Atrapado', 'bad'], blind: ['eyeoff', 'Minimapa apagado', 'bad'], protect: ['shield', 'Protegido', ''], invis: ['ghost', 'Invisible', ''], ghost: ['vesper_x', 'Sin paredes', ''], over: ['bolt', 'Sobrecarga', ''], omni: ['eye', 'Omnisciencia', ''], thread: ['compass', 'Hilo a la salida', ''] };
 export const canBuy = (V) => V.S.phase === 'buy' || (V.S.phase === 'live' && (!V.me.alive || V.world.isShop(V.me.x, V.me.z)));
 /** Tangente de medio campo VERTICAL. `cam.fov` es horizontal en 4:3, igual que en render/index.js. */
@@ -123,6 +123,8 @@ export function createHud(ctx) {
   let W = innerWidth, H = innerHeight, frame = 0, queue = [], banUntil = 0, banPrio = 0, lastKill = null, bigOpen = false, lastHp = 100, distT = 0, now = 0, killT = null;
   addEventListener('resize', () => { W = innerWidth; H = innerHeight; });
 
+  /** Aviso de ataque: sale ya, por delante de todo. Tarde no sirve de nada. */
+  function warn(title, sub) { queue = queue.filter((q) => q.prio < 4); queue.unshift({ title, sub, tone: 'bad', ms: 1000, prio: 4 }); banUntil = 0; }
   function announce(title, sub = '', tone = '', ms = 2600, prio = 1) { queue.push({ title, sub, tone, ms, prio }); if (queue.length > 4) queue.shift(); }
   function runBanner() {
     if (!queue.length || (now < banUntil && queue[0].prio <= banPrio)) return;
@@ -200,7 +202,7 @@ export function createHud(ctx) {
       relics.forEach((r, i) => { show(r, i < S.need); setClass(r, 'on', i < mine); setClass(r, 'mate', i >= me.sigils && i < mine); });
       setText(objTxt, o.text); setAttr(obj, 'data-tone', o.tone);
       let sub = '';
-      if (live && S.game === 'maze') sub = S.gate >= 0 ? `Fin de la ronda en ${mmss(R.hardCap - S.t)}` : `La salida se revela en ${mmss(S.collapseIn)}`;
+      if (live && S.game === 'maze') sub = (S.wave?.n ? `Oleada ${S.wave.n} · quedan ${S.wave.left} · ` : S.wave ? `Primera oleada en ${S.wave.in} s · ` : '') + (S.gate >= 0 ? `fin de la ronda en ${mmss(R.hardCap - S.t)}` : `salida revelada en ${mmss(S.collapseIn)}`);
       else if (live) {
         const next = S.collapse ? RULES.collapseEvery - (S.t - RULES.collapseAt) % RULES.collapseEvery : S.collapseIn;
         sub = S.collapse ? (S.need > 1 ? `Colapso: bastan ${S.need} sigilos · uno menos en ${mmss(next)}` : 'Colapso: basta 1 sigilo') : `Colapso en ${mmss(next)}`;
@@ -297,11 +299,13 @@ export function createHud(ctx) {
         case 'mobHit': if (e.by === me.id) mark(false); break;
         case 'mobDie': {
           const by = e.by && playerById(S, e.by), own = e.by === me.id, K = MOBS[e.k];
-          if (own) { mark(true); pop([h('span', { html: icon(e.k) }), `+${K.money} óbolos`], e.k === 'boss' ? 'gold' : ''); }
+          if (own && K.money) { mark(true); pop([h('span', { html: icon(e.k) }), `+${K.money} óbolos`], e.k === 'boss' ? 'gold' : ''); }
           if (e.k === 'boss' && by) { feedRow([who(S, by), h('span', { class: 'feed-w', html: icon('skull') }), h('b', {}, 'Minotauro')], own); if (own) announce('Minotauro abatido', `Vida al máximo y el hilo a la salida durante ${K.thread} s`, 'gold', 3400, 3); }
           break;
         }
-        case 'roar': if (me.alive && far(e) < 24) { if (e.hot) announce('Va a embestir', 'Apártate en el último momento', 'bad', 1000, 2); else announce('Un minotauro te ha olido', 'Mátalo y verás la salida', 'bad', 2000, 1); } break;
+        case 'wave': { const K = MOBS[e.fresh]; announce(`Oleada ${e.n}`, (K ? `Nuevo: ${K.name}. ${K.tip}` : 'Más rápidos y más duros') + (e.hunter ? '. Un Minotauro va de caza' : ''), 'bad', 3600, 2); break; }
+        case 'aim': if (me.alive && far(e) < 18 && (e.k === 'gorgon' || e.k === 'cyclops') && V.world.los({ x: me.x, y: 1.6, z: me.z }, { x: e.x, y: 1.6, z: e.z })) warn(e.k === 'gorgon' ? '¡No la mires!' : '¡Agáchate!', e.k === 'gorgon' ? 'Gírate o te petrifica' : 'C o deslízate bajo el rayo'); break;
+        case 'roar': if (me.alive && far(e) < 24) { if (e.hot) warn('Va a embestir', 'Apártate en el último momento'); else announce('Un minotauro te ha olido', 'Mátalo y verás la salida', 'bad', 2000, 1); } break;
         case 'gate': if (mz) announce('La salida se ha revelado', 'Todos la ven. Corre', 'gold', 3400, 3); break;
         case 'spawn': if (mine) for (const d of dirs) { d.life = 0; setVar(d.el, 'opacity', '0'); } break;
         case 'round': lastKill = null; queue = []; announce(`Ronda ${e.round}`, mz ? 'Compra en el Claro' : 'Compra en tu bóveda', '', 2400, 2); break;
