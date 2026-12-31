@@ -205,7 +205,7 @@ test('La Vigilia por red: sello, grieta, compra, caída y rescate entre dos nave
   const d = await q(a, () => { const o = __maze.game.world.maze.doors[2]; return { x: o.x, z: o.z, price: o.price }; });
   await put(a, d.x, d.z + 1.6); await a.waitForTimeout(400); await use(a);
   for (const p of pages) await p.waitForFunction(() => __maze.game.world.zones.has('H'));
-  expect(await q(a, () => __maze.game.V.me.money)).toBe(5000 - d.price);
+  await a.waitForFunction((n) => __maze.game.V.me.money === n, 5000 - d.price); // el sello se abre al llegar los datos; V, al fotograma siguiente
 
   // Compra en el muro: arma nueva con su reserva
   const s = await q(a, () => { const o = __maze.game.world.maze.stations.find((k) => k.kind === 'wall' && k.item === 'thunder'); return { x: o.x + o.nx, z: o.z + o.nz }; });
